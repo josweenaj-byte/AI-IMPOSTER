@@ -67,8 +67,11 @@ export default function ArenaGatePage() {
   return (
     <div className="min-h-screen w-full pixel-heart-bg flex items-center justify-center p-gutter-lg">
       <div className="w-full max-w-md flex flex-col items-center gap-gutter-md">
-        <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs">
+        <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs flex items-center gap-2">
           <span className="font-pixel text-title-md pixel-title-glow">AI IMPOSTER</span>
+          <span className="font-mono text-[11px] font-bold px-2 py-0.5 bg-[#0284c7] text-white border border-ink rounded-full">
+            BEACHHACK&apos;27
+          </span>
         </div>
 
         <div className="w-full p-gutter-xl bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">

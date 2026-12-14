@@ -111,9 +111,12 @@ export default function BigScreenPage({ arena = 'live' }) {
         {/* Top Broadcast Header */}
         <header className="flex flex-wrap items-center justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center gap-gutter-md">
-            <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs inline-flex items-center justify-center">
+            <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs inline-flex items-center justify-center gap-2">
               <span className="font-pixel text-title-lg pixel-title-glow whitespace-nowrap">
                 {phase === 'FINALE_PODIUM' ? 'FINALE WINNERS' : 'AI IMPOSTER'}
+              </span>
+              <span className="font-mono text-label-sm font-bold px-2 py-0.5 bg-[#0284c7] text-white border-2 border-ink rounded-full">
+                BEACHHACK&apos;27
               </span>
             </div>
             <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full arcade-shadow-sm tabular-nums">

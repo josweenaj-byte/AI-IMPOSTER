@@ -185,30 +185,31 @@ export default function ParticipantPage({ arena = 'live' }) {
   if (!me) {
     return (
       <div className="min-h-screen w-full pixel-heart-bg">
-        <div className="min-h-screen w-full backdrop-blur-[1.5px] bg-pink-tint/15 flex flex-col items-center justify-center py-gutter-lg">
+        <div className="min-h-screen w-full backdrop-blur-[1.5px] bg-[#bae6fd]/20 flex flex-col items-center justify-center py-gutter-lg">
           <main className="w-full max-w-md px-page-margin flex flex-col gap-gutter-md">
             <header className="flex flex-col items-center gap-gutter-sm pt-gutter-xs">
               <div className="flex items-center justify-center gap-gutter-xs">
                 <span
-                  className="material-symbols-outlined text-title-md text-light-secondary-container"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
+                  className="material-symbols-outlined text-title-md text-[#0284c7]"
                   aria-hidden="true"
                 >
-                  favorite
+                  waves
                 </span>
                 <h1 className="font-pixel text-headline-lg-mobile pixel-title-glow text-center whitespace-nowrap">
                   AI IMPOSTER
                 </h1>
                 <span
-                  className="material-symbols-outlined text-title-md text-light-secondary-container"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
+                  className="material-symbols-outlined text-title-md text-[#0284c7]"
                   aria-hidden="true"
                 >
-                  favorite
+                  waves
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-gutter-xs">
+                <span className="font-mono text-label-sm font-bold px-gutter-sm py-gutter-xs bg-[#0284c7] text-white border-2 border-ink rounded-full arcade-shadow-sm">
+                  BEACHHACK&apos;27
+                </span>
                 <div className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
                   <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                     groups
@@ -349,7 +350,7 @@ export default function ParticipantPage({ arena = 'live' }) {
   const qNumber = Math.min(roundTotal || 1, roundDone + (phase === 'QUESTION' ? 1 : 0));
 
   const heroBgStyle = {
-    backgroundImage: `linear-gradient(rgba(255, 236, 240, 0.78), rgba(255, 236, 240, 0.78)), url("${getAvatarSrc(
+    backgroundImage: `linear-gradient(rgba(224, 244, 255, 0.8), rgba(186, 230, 253, 0.78)), url("${getAvatarSrc(
       me.avatar
     )}")`,
   };

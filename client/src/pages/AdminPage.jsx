@@ -348,8 +348,11 @@ export default function AdminPage() {
     return (
       <div className="min-h-screen w-full pixel-heart-bg flex items-center justify-center p-gutter-lg">
         <div className="w-full max-w-sm flex flex-col items-center gap-gutter-md">
-          <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs">
+          <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs flex items-center gap-2">
             <span className="font-pixel text-title-md pixel-title-glow">ADMIN CONSOLE</span>
+            <span className="font-mono text-[11px] font-bold px-2 py-0.5 bg-[#0284c7] text-white border border-ink rounded-full">
+              BEACHHACK&apos;27
+            </span>
           </div>
 
           <div className="w-full p-gutter-xl bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
@@ -458,9 +461,12 @@ export default function AdminPage() {
         {/* Top Admin Header */}
         <header className="flex flex-wrap items-center justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center gap-gutter-sm">
-            <div className="round-float glass-pixel-badge rounded-sm px-gutter-md py-gutter-xs inline-flex items-center justify-center">
+            <div className="round-float glass-pixel-badge rounded-sm px-gutter-md py-gutter-xs inline-flex items-center justify-center gap-2">
               <span className="font-pixel text-title-md pixel-title-glow whitespace-nowrap">
                 ADMIN CONSOLE
+              </span>
+              <span className="font-mono text-[11px] font-bold px-2 py-0.5 bg-[#0284c7] text-white border border-ink rounded-full">
+                BEACHHACK&apos;27
               </span>
             </div>
             <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full arcade-shadow-sm tabular-nums">
