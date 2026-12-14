@@ -1531,9 +1531,9 @@ export default function AdminPage() {
                 </div>
                 <input
                   type="number"
-                  min={2}
+                  min={0}
                   max={15}
-                  value={settings.autoAdvanceDelaySec ?? 4}
+                  value={settings.autoAdvanceDelaySec ?? 0}
                   onChange={(e) =>
                     emitAdmin('admin:update_settings', {
                       settings: { autoAdvanceDelaySec: Number(e.target.value) },

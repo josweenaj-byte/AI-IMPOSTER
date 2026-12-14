@@ -52,7 +52,7 @@ const DEFAULT_SETTINGS = {
   finaleResetScores: false, // false = cumulative score, true = fresh Finale score for top finalists
   mirrorImagesToPlayers: false, // false = questions/images on Big Screen only; true = also show thumbnails on player phones
   autoRevealOnTimeout: true,
-  autoAdvanceDelaySec: 4,
+  autoAdvanceDelaySec: 0,
   fastAdvanceWhenAllAnswered: true,
 };
 
@@ -532,11 +532,12 @@ class GameStore {
     }
 
     if (this.state.roundAutoRun) {
-      const delayMs = Math.max(1500, (Number(this.state.settings.autoAdvanceDelaySec) || 4) * 1000);
+      const delaySec = Number(this.state.settings.autoAdvanceDelaySec);
+      const delayMs = Number.isFinite(delaySec) && delaySec > 0 ? delaySec * 1000 : 0;
       const remainingInRound = this.getRoundQuestions(q.round).some(
         (item) => !this.state.completedQuestionIds.includes(item.id)
       );
-      this.state.roundAutoNextAt = Date.now() + delayMs;
+      this.state.roundAutoNextAt = delayMs > 0 ? Date.now() + delayMs : null;
       this.state.roundAutoFinishPhase = remainingInRound
         ? null
         : Number(q.round) === 4
@@ -691,7 +692,8 @@ class GameStore {
     if (partial.mirrorImagesToPlayers !== undefined) s.mirrorImagesToPlayers = Boolean(partial.mirrorImagesToPlayers);
     if (partial.autoRevealOnTimeout !== undefined) s.autoRevealOnTimeout = Boolean(partial.autoRevealOnTimeout);
     if (partial.autoAdvanceDelaySec !== undefined) {
-      s.autoAdvanceDelaySec = Math.max(2, Math.min(15, Number(partial.autoAdvanceDelaySec) || 4));
+      const val = Number(partial.autoAdvanceDelaySec);
+      s.autoAdvanceDelaySec = Number.isFinite(val) ? Math.max(0, Math.min(15, val)) : 0;
     }
     if (partial.fastAdvanceWhenAllAnswered !== undefined) {
       s.fastAdvanceWhenAllAnswered = Boolean(partial.fastAdvanceWhenAllAnswered);

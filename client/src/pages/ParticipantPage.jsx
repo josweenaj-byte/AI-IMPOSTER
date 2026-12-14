@@ -349,12 +349,6 @@ export default function ParticipantPage({ arena = 'live' }) {
   const roundDone = gameState?.roundCompleted?.[qRound] || 0;
   const qNumber = Math.min(roundTotal || 1, roundDone + (phase === 'QUESTION' ? 1 : 0));
 
-  const heroBgStyle = {
-    backgroundImage: `linear-gradient(rgba(224, 244, 255, 0.8), rgba(186, 230, 253, 0.78)), url("${getAvatarSrc(
-      me.avatar
-    )}")`,
-  };
-
   const floatingHeading =
     phase === 'LOBBY'
       ? 'AI IMPOSTER'
@@ -377,12 +371,7 @@ export default function ParticipantPage({ arena = 'live' }) {
   const finalists = leaderboard.filter((p) => p.qualifiedForFinale);
 
   return (
-    <div
-      className={`min-h-screen w-full flex flex-col items-center justify-center py-gutter-lg ${
-        phase === 'LOBBY' || phase === 'FINALE_PODIUM' ? 'pixel-heart-bg' : 'pixel-char-bg'
-      }`}
-      style={phase === 'LOBBY' || phase === 'FINALE_PODIUM' ? undefined : heroBgStyle}
-    >
+    <div className="min-h-screen w-full pixel-heart-bg flex flex-col items-center justify-center py-gutter-lg">
       <main className="w-full max-w-md px-page-margin flex flex-col gap-gutter-md">
         {/* Top Floating Glassy Pixelated Heading (except Finale Podium which places it under Done Hero) */}
         {phase !== 'FINALE_PODIUM' && (

@@ -286,12 +286,27 @@ function broadcastAll(arena = 'live') {
   }
 }
 
+function advanceAutoRoundStep(arenaStore) {
+  const { roundAutoFinishPhase, currentRound } = arenaStore.state;
+  if (roundAutoFinishPhase === 'FINALE_PODIUM') {
+    arenaStore.showFinalePodium();
+  } else if (roundAutoFinishPhase === 'LEADERBOARD') {
+    arenaStore.showLeaderboard();
+  } else {
+    try {
+      arenaStore.startNextQuestion(currentRound, { keepAutoRun: true });
+    } catch {
+      arenaStore.showLeaderboard();
+    }
+  }
+}
+
 // Timer watcher for active questions & auto-advancing rounds across both arenas
 setInterval(() => {
   const now = Date.now();
   for (const arena of ['live', 'test']) {
     const arenaStore = getStore(arena);
-    const { phase, timerExpired, questionEndsAt, roundAutoRun, roundAutoNextAt, roundAutoFinishPhase, currentRound, settings } =
+    const { phase, timerExpired, questionEndsAt, roundAutoRun, roundAutoNextAt, settings } =
       arenaStore.state;
 
     if (phase === 'QUESTION' && !timerExpired && questionEndsAt) {
@@ -300,27 +315,20 @@ setInterval(() => {
         Boolean(roundAutoRun) &&
         Boolean(settings.fastAdvanceWhenAllAnswered) &&
         arenaStore.areAllConnectedEligibleAnswered() &&
-        now - (arenaStore.state.questionStartedAt || now) >= 800;
+        now - (arenaStore.state.questionStartedAt || now) >= 300;
 
       if (timeIsUp || allAnsweredFast) {
         arenaStore.markTimerExpired();
         if (settings.autoRevealOnTimeout || roundAutoRun) {
           arenaStore.revealActiveQuestion();
+          if (arenaStore.state.roundAutoRun && (!arenaStore.state.roundAutoNextAt || now >= arenaStore.state.roundAutoNextAt)) {
+            advanceAutoRoundStep(arenaStore);
+          }
         }
         broadcastAll(arena);
       }
     } else if (phase === 'REVEAL' && roundAutoRun && roundAutoNextAt && now >= roundAutoNextAt) {
-      if (roundAutoFinishPhase === 'FINALE_PODIUM') {
-        arenaStore.showFinalePodium();
-      } else if (roundAutoFinishPhase === 'LEADERBOARD') {
-        arenaStore.showLeaderboard();
-      } else {
-        try {
-          arenaStore.startNextQuestion(currentRound, { keepAutoRun: true });
-        } catch {
-          arenaStore.showLeaderboard();
-        }
-      }
+      advanceAutoRoundStep(arenaStore);
       broadcastAll(arena);
     }
   }
