@@ -9,5 +9,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: ADMIN_USER
+        value: cocomelon
       - key: ADMIN_PIN
-        value: admin123
+        value: 27beachhack

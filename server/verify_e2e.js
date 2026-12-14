@@ -4,7 +4,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { io } = require('../client/node_modules/socket.io-client');
 
-const PORT = 3199;
+const PORT = Number(process.env.PORT) || 3199;
+const ADMIN_USER = 'testcocomelon';
 const ADMIN_PIN = 'testpin99';
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
@@ -33,7 +34,7 @@ async function run() {
   // Use clean isolated data dir via temporary state reset after boot or direct spawn
   const serverProc = spawn('node', ['server/index.js'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), ADMIN_PIN },
+    env: { ...process.env, PORT: String(PORT), ADMIN_USER, ADMIN_PIN },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -59,8 +60,31 @@ async function run() {
     admin.on('admin:state', (s) => {
       latestAdminState = s;
     });
-    await emitAck(admin, 'admin:auth', { pin: ADMIN_PIN });
-    await emitAck(admin, 'admin:reset_game', { keepPlayers: false });
+    // Verify invalid credentials fail and valid username + password succeed
+    const badVerifyRes = await fetch(`${BASE_URL}/api/admin/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'wronguser', password: ADMIN_PIN }),
+    });
+    assert.strictEqual(badVerifyRes.status, 401, 'Wrong username must be rejected');
+
+    const goodVerifyRes = await fetch(`${BASE_URL}/api/admin/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: ADMIN_USER, password: ADMIN_PIN }),
+    });
+    assert.strictEqual(goodVerifyRes.status, 200, 'Valid username+password accepted');
+
+    let badSocketAuthFailed = false;
+    try {
+      await emitAck(admin, 'admin:auth', { username: 'wrong', password: ADMIN_PIN });
+    } catch {
+      badSocketAuthFailed = true;
+    }
+    assert(badSocketAuthFailed, 'Socket admin:auth must reject invalid username');
+
+    await emitAck(admin, 'admin:auth', { username: ADMIN_USER, password: ADMIN_PIN, arena: 'live' });
+    await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'live' });
 
     const bigScreen = await connectClient();
     sockets.push(bigScreen);
@@ -68,12 +92,19 @@ async function run() {
     bigScreen.on('game:state', (s) => {
       latestPublicState = s;
     });
+    await emitAck(bigScreen, 'arena:join', { arena: 'live' });
 
-    // Check QR/network endpoint & SPA routes
+    // Check dual QR/network endpoint & unguessable SPA routes
     const netRes = await fetch(`${BASE_URL}/api/network-info`);
     const netJson = await netRes.json();
-    assert(netJson.qrDataUrl && netJson.qrDataUrl.startsWith('data:image/png'), 'QR code generated');
-    for (const route of ['/', '/screen', '/admin']) {
+    assert(netJson.qrDataUrl && netJson.qrDataUrl.startsWith('data:image/png'), 'Live QR code generated');
+    assert(netJson.live?.joinUrl.endsWith('/play-8m4k2v'), 'Live QR encodes unguessable join route');
+    assert(netJson.test?.joinUrl.endsWith('/play-t3n7q5'), 'Test QR encodes unguessable test route');
+    assert(netJson.test?.qrDataUrl?.startsWith('data:image/png'), 'Test QR code generated');
+    assert.strictEqual(netJson.live.code, '8M4K2V', 'Live arena code matches');
+    assert.strictEqual(netJson.test.code, 'T3N7Q5', 'Test arena code matches');
+
+    for (const route of ['/', '/play-8m4k2v', '/play-t3n7q5', '/stage-4p8w6z', '/stage-t5r3n9', '/gate-9x7m2k']) {
       const r = await fetch(`${BASE_URL}${route}`);
       assert.strictEqual(r.status, 200, `SPA route ${route} returns 200`);
       const html = await r.text();
@@ -85,7 +116,7 @@ async function run() {
     fd.append('images', new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'], { type: 'image/svg+xml' }), 'secret_ai_imposter.svg');
     const upRes = await fetch(`${BASE_URL}/api/admin/upload`, {
       method: 'POST',
-      headers: { 'x-admin-pin': ADMIN_PIN },
+      headers: { 'x-admin-user': ADMIN_USER, 'x-admin-pin': ADMIN_PIN },
       body: fd,
     });
     const upJson = await upRes.json();
@@ -188,9 +219,33 @@ async function run() {
     assert(latestPublicState.leaderboard[0].score > 0, '1st place has positive score');
     assert(latestPublicState.leaderboard[1].score > 0, '2nd place has positive score');
 
-    // Clean reset after test so state.json is pristine
-    await emitAck(admin, 'admin:reset_game', { keepPlayers: false });
-    console.log('ALL E2E TESTS PASSED (30 concurrent agents, 4 rounds, zero-leak, Top 5 cut, 30s Finale)!');
+    // Clean reset after live test so live state.json is pristine
+    await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'live' });
+
+    console.log('9. Verifying isolated Test Sandbox arena...');
+    const testScreen = await connectClient();
+    sockets.push(testScreen);
+    let latestTestState = null;
+    testScreen.on('game:state', (s) => {
+      latestTestState = s;
+    });
+    await emitAck(testScreen, 'arena:join', { arena: 'test' });
+    await emitAck(admin, 'admin:select_arena', { arena: 'test' });
+    await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'test' });
+
+    const testPlayer = await connectClient();
+    sockets.push(testPlayer);
+    await emitAck(testPlayer, 'player:join', {
+      arena: 'test',
+      name: 'SoloTester',
+      avatar: 'eye',
+    });
+    await wait(150);
+    assert.strictEqual(latestTestState.totalPlayers, 1, 'Test arena has SoloTester');
+    assert.strictEqual(latestPublicState.totalPlayers, 0, 'Live arena stays completely isolated from Test arena');
+
+    await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'test' });
+    console.log('ALL E2E TESTS PASSED (auth, dual QR, unguessable routes, 30 live players, isolated test sandbox)!');
   } finally {
     for (const s of sockets) s.disconnect();
     serverProc.kill();

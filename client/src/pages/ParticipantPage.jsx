@@ -6,11 +6,12 @@ import { AVATARS, AvatarBadge, DONE_HERO_IMG, getAvatarSrc } from '../components
 import { LeaderboardView, PodiumView } from '../components/LeaderboardView';
 import { ImageLightbox } from '../components/ImageLightbox';
 
-const STORAGE_ID_KEY = 'aiimposter_player_id';
+const STORAGE_ID_BASE = 'aiimposter_player_id';
 
-function getSessionConfig() {
+function getSessionConfig(arena = 'live') {
+  const scopedBase = `${STORAGE_ID_BASE}_${arena}`;
   if (typeof window === 'undefined') {
-    return { storage: null, key: STORAGE_ID_KEY, isIsolated: false };
+    return { storage: null, key: scopedBase, isIsolated: false };
   }
   const params = new URLSearchParams(window.location.search);
   const slot = params.get('slot') || params.get('player');
@@ -18,14 +19,14 @@ function getSessionConfig() {
   if (isNew) {
     return {
       storage: window.sessionStorage,
-      key: slot ? `${STORAGE_ID_KEY}_${slot}` : STORAGE_ID_KEY,
+      key: slot ? `${scopedBase}_${slot}` : scopedBase,
       isIsolated: true,
     };
   }
-  return { storage: window.localStorage, key: STORAGE_ID_KEY, isIsolated: false };
+  return { storage: window.localStorage, key: scopedBase, isIsolated: false };
 }
 
-export default function ParticipantPage() {
+export default function ParticipantPage({ arena = 'live' }) {
   const [gameState, setGameState] = useState(null);
   const [me, setMe] = useState(null);
   const [myAnswer, setMyAnswer] = useState(null);
@@ -37,14 +38,18 @@ export default function ParticipantPage() {
   const [connected, setConnected] = useState(socket.connected);
   const [lightbox, setLightbox] = useState({ open: false, src: '', caption: '' });
 
-  const sessionCfg = getSessionConfig();
+  const sessionCfg = getSessionConfig(arena);
 
   useEffect(() => {
+    setMe(null);
+    setMyAnswer(null);
+
     const onConnect = () => {
       setConnected(true);
+      socket.emit('arena:join', { arena });
       const savedId = sessionCfg.storage?.getItem(sessionCfg.key);
       if (savedId) {
-        socket.emit('player:reconnect', { playerId: savedId }, (res) => {
+        socket.emit('player:reconnect', { playerId: savedId, arena }, (res) => {
           if (res?.ok && res.profile) {
             setMe(res.profile);
             setMyAnswer(res.myAnswer || null);
@@ -80,7 +85,7 @@ export default function ParticipantPage() {
       socket.off('game:state', onGameState);
       socket.off('player:me', onPlayerMe);
     };
-  }, []);
+  }, [arena]);
 
   useEffect(() => {
     if (gameState?.phase === 'LOBBY') {
@@ -119,6 +124,7 @@ export default function ParticipantPage() {
     socket.emit(
       'player:join',
       {
+        arena,
         playerId: sessionCfg.storage?.getItem(sessionCfg.key) || null,
         name: nameInput.trim(),
         avatar: selectedAvatar,
@@ -202,13 +208,20 @@ export default function ParticipantPage() {
                 </span>
               </div>
 
-              <div className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
-                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                  groups
-                </span>
-                <span className="font-mono text-label-sm tabular-nums">
-                  {gameState?.connectedPlayers ?? 0} ONLINE
-                </span>
+              <div className="flex flex-wrap items-center justify-center gap-gutter-xs">
+                <div className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
+                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                    groups
+                  </span>
+                  <span className="font-mono text-label-sm tabular-nums">
+                    {gameState?.connectedPlayers ?? 0} ONLINE
+                  </span>
+                </div>
+                {arena === 'test' && (
+                  <span className="font-mono text-label-sm px-gutter-sm py-gutter-xs bg-blue-tint text-light-primary border-2 border-ink rounded-full arcade-shadow-sm">
+                    TEST SANDBOX
+                  </span>
+                )}
               </div>
             </header>
 

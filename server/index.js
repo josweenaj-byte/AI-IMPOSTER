@@ -12,7 +12,26 @@ const { GameStore, UPLOADS_DIR } = require('./store');
 const { DEMO_ASSETS } = require('./seed');
 
 const PORT = Number(process.env.PORT) || 3000;
-const ADMIN_PIN = process.env.ADMIN_PIN || 'admin123';
+const ADMIN_USER = process.env.ADMIN_USER || 'cocomelon';
+const ADMIN_PIN = process.env.ADMIN_PIN || '27beachhack';
+
+const ARENA_CONFIG = {
+  live: {
+    joinPath: '/play-8m4k2v',
+    screenPath: '/stage-4p8w6z',
+    code: '8M4K2V',
+  },
+  test: {
+    joinPath: '/play-t3n7q5',
+    screenPath: '/stage-t5r3n9',
+    code: 'T3N7Q5',
+  },
+};
+const ADMIN_ROUTE = '/gate-9x7m2k';
+
+function normalizeArena(value) {
+  return value === 'test' ? 'test' : 'live';
+}
 
 const app = express();
 const server = http.createServer(app);
@@ -22,7 +41,14 @@ const io = new Server(server, {
   pingTimeout: 10000,
 });
 
-const store = new GameStore();
+const stores = {
+  live: new GameStore('live'),
+  test: new GameStore('test'),
+};
+
+function getStore(arena) {
+  return stores[normalizeArena(arena)];
+}
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -72,7 +98,7 @@ function getLanIp() {
   return (preferred || candidates[0] || { address: 'localhost' }).address;
 }
 
-// Network + QR info for Big Screen lobby
+// Network + QR info for Big Screen lobby and Admin panel
 app.get('/api/network-info', async (req, res) => {
   try {
     const lanIp = getLanIp();
@@ -84,17 +110,53 @@ app.get('/api/network-info', async (req, res) => {
       /^https?:\/\/[^/\s]+$/i.test(rawOrigin) &&
       !rawOrigin.includes('localhost') &&
       !rawOrigin.includes('127.0.0.1');
-    const joinUrl = isValidPublicOrigin
-      ? rawOrigin
+    const baseOrigin = isValidPublicOrigin
+      ? rawOrigin.replace(/\/+$/, '')
       : isLocalhost
       ? `http://${lanIp}:${PORT}`
       : `${protocol}://${hostHeader}`;
-    const qrDataUrl = await QRCode.toDataURL(joinUrl, {
-      margin: 2,
-      width: 320,
-      color: { dark: '#050811', light: '#FFFFFF' },
+
+    const liveJoinUrl = `${baseOrigin}${ARENA_CONFIG.live.joinPath}`;
+    const testJoinUrl = `${baseOrigin}${ARENA_CONFIG.test.joinPath}`;
+
+    const [liveQrDataUrl, testQrDataUrl] = await Promise.all([
+      QRCode.toDataURL(liveJoinUrl, {
+        margin: 2,
+        width: 320,
+        color: { dark: '#050811', light: '#FFFFFF' },
+      }),
+      QRCode.toDataURL(testJoinUrl, {
+        margin: 2,
+        width: 320,
+        color: { dark: '#050811', light: '#FFFFFF' },
+      }),
+    ]);
+
+    const liveInfo = {
+      arena: 'live',
+      joinUrl: liveJoinUrl,
+      code: ARENA_CONFIG.live.code,
+      qrDataUrl: liveQrDataUrl,
+    };
+    const testInfo = {
+      arena: 'test',
+      joinUrl: testJoinUrl,
+      code: ARENA_CONFIG.test.code,
+      qrDataUrl: testQrDataUrl,
+    };
+
+    const requestedArena = normalizeArena(req.query.arena);
+    const activeInfo = requestedArena === 'test' ? testInfo : liveInfo;
+
+    res.json({
+      joinUrl: activeInfo.joinUrl,
+      code: activeInfo.code,
+      qrDataUrl: activeInfo.qrDataUrl,
+      live: liveInfo,
+      test: testInfo,
+      lanIp,
+      port: PORT,
     });
-    res.json({ joinUrl, lanIp, port: PORT, qrDataUrl });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -102,19 +164,20 @@ app.get('/api/network-info', async (req, res) => {
 
 // Admin auth middleware
 function requireAdmin(req, res, next) {
+  const user = req.headers['x-admin-user'] || req.query.user;
   const pin = req.headers['x-admin-pin'] || req.query.pin;
-  if (pin !== ADMIN_PIN) {
-    return res.status(401).json({ error: 'Invalid Admin PIN' });
+  if (user !== ADMIN_USER || pin !== ADMIN_PIN) {
+    return res.status(401).json({ error: 'Invalid admin credentials' });
   }
   next();
 }
 
 app.post('/api/admin/verify', (req, res) => {
-  const { pin } = req.body || {};
-  if (pin === ADMIN_PIN) {
+  const { username, password } = req.body || {};
+  if (username === ADMIN_USER && password === ADMIN_PIN) {
     return res.json({ ok: true });
   }
-  return res.status(401).json({ error: 'Incorrect Admin PIN' });
+  return res.status(401).json({ error: 'Invalid username or password' });
 });
 
 // Upload image(s) for questions
@@ -126,11 +189,13 @@ app.post('/api/admin/upload', requireAdmin, upload.array('images', 8), (req, res
   res.json({ files });
 });
 
-// Admin REST endpoints for Question Bank management
+// Admin REST endpoints for Question Bank management (scoped by arena)
 app.post('/api/admin/questions', requireAdmin, (req, res) => {
   try {
-    const q = store.addQuestion(req.body);
-    broadcastAll();
+    const arena = normalizeArena(req.headers['x-arena'] || req.query.arena || req.body?.arena);
+    const arenaStore = getStore(arena);
+    const q = arenaStore.addQuestion(req.body);
+    broadcastAll(arena);
     res.json({ question: q });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -138,16 +203,20 @@ app.post('/api/admin/questions', requireAdmin, (req, res) => {
 });
 
 app.delete('/api/admin/questions/:id', requireAdmin, (req, res) => {
-  const ok = store.deleteQuestion(req.params.id);
+  const arena = normalizeArena(req.headers['x-arena'] || req.query.arena);
+  const arenaStore = getStore(arena);
+  const ok = arenaStore.deleteQuestion(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Question not found' });
-  broadcastAll();
+  broadcastAll(arena);
   res.json({ ok: true });
 });
 
 app.post('/api/admin/questions/shuffle/:round', requireAdmin, (req, res) => {
   try {
-    store.shuffleRoundOrder(req.params.round);
-    broadcastAll();
+    const arena = normalizeArena(req.headers['x-arena'] || req.query.arena);
+    const arenaStore = getStore(arena);
+    arenaStore.shuffleRoundOrder(req.params.round);
+    broadcastAll(arena);
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -155,84 +224,146 @@ app.post('/api/admin/questions/shuffle/:round', requireAdmin, (req, res) => {
 });
 
 app.post('/api/admin/questions/clear-demo', requireAdmin, (req, res) => {
-  store.clearDemoQuestions();
-  broadcastAll();
+  const arena = normalizeArena(req.headers['x-arena'] || req.query.arena);
+  const arenaStore = getStore(arena);
+  arenaStore.clearDemoQuestions();
+  broadcastAll(arena);
   res.json({ ok: true });
 });
 
 app.post('/api/admin/questions/restore-demo', requireAdmin, (req, res) => {
-  store.restoreDemoQuestions();
-  broadcastAll();
+  const arena = normalizeArena(req.headers['x-arena'] || req.query.arena);
+  const arenaStore = getStore(arena);
+  arenaStore.restoreDemoQuestions();
+  broadcastAll(arena);
   res.json({ ok: true });
 });
 
-// Broadcast helpers
-function broadcastAll() {
-  const pubState = store.getPublicState();
-  io.to('public').emit('game:state', pubState);
-  io.to('admin').emit('admin:state', store.getAdminState());
+app.post('/api/admin/sync-questions-to-test', requireAdmin, (req, res) => {
+  try {
+    stores.test.replaceQuestions(stores.live.state.questions);
+    broadcastAll('test');
+    res.json({ ok: true, count: stores.test.state.questions.length });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
 
-  // Push personal updates to each connected player socket
-  for (const player of Object.values(store.state.players)) {
+// Broadcast helpers (scoped per arena)
+function broadcastAll(arena = 'live') {
+  const normalized = normalizeArena(arena);
+  const arenaStore = getStore(normalized);
+  const pubState = arenaStore.getPublicState();
+  io.to(`public:${normalized}`).emit('game:state', pubState);
+  io.to(`admin:${normalized}`).emit('admin:state', arenaStore.getAdminState());
+
+  // Push personal updates to each connected player socket in this arena
+  for (const player of Object.values(arenaStore.state.players)) {
     if (player.connected) {
-      const payload = store.getPlayerPayload(player.id);
-      io.to(`player:${player.id}`).emit('player:me', payload);
+      const payload = arenaStore.getPlayerPayload(player.id);
+      io.to(`player:${normalized}:${player.id}`).emit('player:me', payload);
     }
   }
 }
 
-// Timer watcher for active questions
+// Timer watcher for active questions across both arenas
 setInterval(() => {
-  if (store.state.phase === 'QUESTION' && !store.state.timerExpired && store.state.questionEndsAt) {
-    if (Date.now() >= store.state.questionEndsAt) {
-      store.markTimerExpired();
-      if (store.state.settings.autoRevealOnTimeout) {
-        store.revealActiveQuestion();
+  for (const arena of ['live', 'test']) {
+    const arenaStore = getStore(arena);
+    if (
+      arenaStore.state.phase === 'QUESTION' &&
+      !arenaStore.state.timerExpired &&
+      arenaStore.state.questionEndsAt
+    ) {
+      if (Date.now() >= arenaStore.state.questionEndsAt) {
+        arenaStore.markTimerExpired();
+        if (arenaStore.state.settings.autoRevealOnTimeout) {
+          arenaStore.revealActiveQuestion();
+        }
+        broadcastAll(arena);
       }
-      broadcastAll();
     }
   }
 }, 400);
 
+function joinSocketArena(socket, nextArena) {
+  const target = normalizeArena(nextArena);
+  const prev = socket.data.arena;
+  if (prev && prev !== target) {
+    socket.leave(`public:${prev}`);
+    socket.leave(`admin:${prev}`);
+    if (socket.data.playerId) {
+      socket.leave(`player:${prev}:${socket.data.playerId}`);
+      getStore(prev).setPlayerDisconnected(socket.data.playerId);
+      socket.data.playerId = null;
+      broadcastAll(prev);
+    }
+  }
+  socket.data.arena = target;
+  socket.join(`public:${target}`);
+  socket.emit('game:state', getStore(target).getPublicState());
+  if (socket.data.isAdmin) {
+    socket.join(`admin:${target}`);
+    socket.emit('admin:state', getStore(target).getAdminState());
+  }
+}
+
 // Socket.IO connection handling
 io.on('connection', (socket) => {
-  socket.join('public');
-  socket.emit('game:state', store.getPublicState());
+  joinSocketArena(socket, 'live');
 
-  socket.on('player:reconnect', ({ playerId }, cb) => {
+  socket.on('arena:join', ({ arena } = {}, cb) => {
+    const target = normalizeArena(arena);
+    joinSocketArena(socket, target);
+    if (cb) cb({ ok: true, arena: target });
+  });
+
+  socket.on('player:reconnect', ({ playerId, arena } = {}, cb) => {
     try {
-      const profile = store.reconnectPlayerById(playerId);
+      const target = arena ? normalizeArena(arena) : normalizeArena(socket.data.arena);
+      if (target !== socket.data.arena) {
+        joinSocketArena(socket, target);
+      }
+      const arenaStore = getStore(target);
+      const profile = arenaStore.reconnectPlayerById(playerId);
       if (!profile) {
         if (cb) cb({ ok: false, error: 'Profile not found' });
         return;
       }
       socket.data.playerId = profile.id;
-      socket.join(`player:${profile.id}`);
-      broadcastAll();
-      if (cb) cb({ ok: true, ...store.getPlayerPayload(profile.id) });
+      socket.join(`player:${target}:${profile.id}`);
+      broadcastAll(target);
+      if (cb) cb({ ok: true, ...arenaStore.getPlayerPayload(profile.id) });
     } catch (err) {
       if (cb) cb({ ok: false, error: err.message });
     }
   });
 
-  socket.on('player:join', ({ playerId, name, avatar }, cb) => {
+  socket.on('player:join', ({ playerId, name, avatar, arena } = {}, cb) => {
     try {
-      const profile = store.registerOrReconnectPlayer({ playerId, name, avatar });
+      const target = arena ? normalizeArena(arena) : normalizeArena(socket.data.arena);
+      if (target !== socket.data.arena) {
+        joinSocketArena(socket, target);
+      }
+      const arenaStore = getStore(target);
+      const profile = arenaStore.registerOrReconnectPlayer({ playerId, name, avatar });
       socket.data.playerId = profile.id;
-      socket.join(`player:${profile.id}`);
-      broadcastAll();
-      if (cb) cb({ ok: true, ...store.getPlayerPayload(profile.id) });
+      socket.join(`player:${target}:${profile.id}`);
+      broadcastAll(target);
+      if (cb) cb({ ok: true, ...arenaStore.getPlayerPayload(profile.id) });
     } catch (err) {
       if (cb) cb({ ok: false, error: err.message });
     }
   });
 
-  socket.on('player:answer', ({ choice }, cb) => {
+  socket.on('player:answer', ({ choice } = {}, cb) => {
     try {
+      const target = normalizeArena(socket.data.arena);
+      const arenaStore = getStore(target);
       const playerId = socket.data.playerId;
       if (!playerId) throw new Error('Join with a profile first');
-      const record = store.submitAnswer(playerId, choice);
-      broadcastAll();
+      const record = arenaStore.submitAnswer(playerId, choice);
+      broadcastAll(target);
       if (cb) cb({ ok: true, myAnswer: record });
     } catch (err) {
       if (cb) cb({ ok: false, error: err.message });
@@ -240,15 +371,25 @@ io.on('connection', (socket) => {
   });
 
   // Admin Socket Actions
-  socket.on('admin:auth', ({ pin }, cb) => {
-    if (pin !== ADMIN_PIN) {
-      if (cb) cb({ ok: false, error: 'Invalid Admin PIN' });
+  socket.on('admin:auth', ({ username, password, arena } = {}, cb) => {
+    if (username !== ADMIN_USER || password !== ADMIN_PIN) {
+      if (cb) cb({ ok: false, error: 'Invalid username or password' });
       return;
     }
     socket.data.isAdmin = true;
-    socket.join('admin');
-    socket.emit('admin:state', store.getAdminState());
-    if (cb) cb({ ok: true });
+    const target = arena ? normalizeArena(arena) : normalizeArena(socket.data.arena);
+    joinSocketArena(socket, target);
+    if (cb) cb({ ok: true, arena: target });
+  });
+
+  socket.on('admin:select_arena', ({ arena } = {}, cb) => {
+    if (!socket.data.isAdmin) {
+      if (cb) cb({ ok: false, error: 'Unauthorized' });
+      return;
+    }
+    const target = normalizeArena(arena);
+    joinSocketArena(socket, target);
+    if (cb) cb({ ok: true, arena: target });
   });
 
   const adminGuard = (handler) => (payload = {}, cb) => {
@@ -257,31 +398,34 @@ io.on('connection', (socket) => {
       return;
     }
     try {
-      handler(payload);
-      broadcastAll();
+      const target = payload?.arena ? normalizeArena(payload.arena) : normalizeArena(socket.data.arena);
+      const arenaStore = getStore(target);
+      handler(arenaStore, payload);
+      broadcastAll(target);
       if (cb) cb({ ok: true });
     } catch (err) {
       if (cb) cb({ ok: false, error: err.message });
     }
   };
 
-  socket.on('admin:start_question', adminGuard(({ questionId }) => store.startQuestion(questionId)));
-  socket.on('admin:next_question', adminGuard(({ round }) => store.startNextQuestion(round)));
-  socket.on('admin:reveal', adminGuard(() => store.revealActiveQuestion()));
-  socket.on('admin:show_leaderboard', adminGuard(() => store.showLeaderboard()));
-  socket.on('admin:qualify_finalists', adminGuard(({ count }) => store.qualifyTopFinalists(count)));
-  socket.on('admin:toggle_qualify', adminGuard(({ playerId }) => store.togglePlayerQualification(playerId)));
-  socket.on('admin:show_podium', adminGuard(() => store.showFinalePodium()));
-  socket.on('admin:return_lobby', adminGuard(() => store.returnToLobby()));
-  socket.on('admin:reset_game', adminGuard(({ keepPlayers }) => store.resetGame({ keepPlayers })));
-  socket.on('admin:kick_player', adminGuard(({ playerId }) => store.removePlayer(playerId)));
-  socket.on('admin:update_settings', adminGuard(({ settings }) => store.updateSettings(settings)));
-  socket.on('admin:force_expire_timer', adminGuard(() => store.markTimerExpired()));
+  socket.on('admin:start_question', adminGuard((s, { questionId }) => s.startQuestion(questionId)));
+  socket.on('admin:next_question', adminGuard((s, { round }) => s.startNextQuestion(round)));
+  socket.on('admin:reveal', adminGuard((s) => s.revealActiveQuestion()));
+  socket.on('admin:show_leaderboard', adminGuard((s) => s.showLeaderboard()));
+  socket.on('admin:qualify_finalists', adminGuard((s, { count }) => s.qualifyTopFinalists(count)));
+  socket.on('admin:toggle_qualify', adminGuard((s, { playerId }) => s.togglePlayerQualification(playerId)));
+  socket.on('admin:show_podium', adminGuard((s) => s.showFinalePodium()));
+  socket.on('admin:return_lobby', adminGuard((s) => s.returnToLobby()));
+  socket.on('admin:reset_game', adminGuard((s, { keepPlayers }) => s.resetGame({ keepPlayers })));
+  socket.on('admin:kick_player', adminGuard((s, { playerId }) => s.removePlayer(playerId)));
+  socket.on('admin:update_settings', adminGuard((s, { settings }) => s.updateSettings(settings)));
+  socket.on('admin:force_expire_timer', adminGuard((s) => s.markTimerExpired()));
 
   socket.on('disconnect', () => {
     if (socket.data.playerId) {
-      store.setPlayerDisconnected(socket.data.playerId);
-      broadcastAll();
+      const target = normalizeArena(socket.data.arena);
+      getStore(target).setPlayerDisconnected(socket.data.playerId);
+      broadcastAll(target);
     }
   });
 });
@@ -303,9 +447,11 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('\n==================================================');
   console.log('   AI IMPOSTER — LIVE MULTIPLAYER ARENA SERVER');
   console.log('==================================================');
-  console.log(`   Participant URL : http://${lanIp}:${PORT}`);
-  console.log(`   Big Screen URL  : http://${lanIp}:${PORT}/screen`);
-  console.log(`   Admin Panel URL : http://localhost:${PORT}/admin`);
-  console.log(`   Admin PIN       : ${ADMIN_PIN}`);
+  console.log(`   Live Join URL   : http://${lanIp}:${PORT}${ARENA_CONFIG.live.joinPath} (Code: ${ARENA_CONFIG.live.code})`);
+  console.log(`   Test Join URL   : http://${lanIp}:${PORT}${ARENA_CONFIG.test.joinPath} (Code: ${ARENA_CONFIG.test.code})`);
+  console.log(`   Live Screen URL : http://${lanIp}:${PORT}${ARENA_CONFIG.live.screenPath}`);
+  console.log(`   Test Screen URL : http://${lanIp}:${PORT}${ARENA_CONFIG.test.screenPath}`);
+  console.log(`   Admin Panel URL : http://localhost:${PORT}${ADMIN_ROUTE}`);
+  console.log(`   Admin User      : ${ADMIN_USER}`);
   console.log('==================================================\n');
 });

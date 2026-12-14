@@ -1,17 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { socket, useServerCountdown } from '../socket';
 import { apiUrl, assetUrl } from '../config';
+import { ARENA_CODES, ROUTES } from '../routes';
 import { CountdownRing } from '../components/CountdownRing';
 import { LeaderboardView } from '../components/LeaderboardView';
 
-const ADMIN_PIN_KEY = 'aiimposter_admin_pin';
+const ADMIN_CREDS_KEY = 'aiimposter_admin_creds';
+
+function loadSavedCreds() {
+  try {
+    const raw = sessionStorage.getItem(ADMIN_CREDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.username && parsed?.password) return parsed;
+  } catch {
+    // ignore invalid stored payload
+  }
+  return null;
+}
 
 export default function AdminPage() {
-  const [pin, setPin] = useState(() => sessionStorage.getItem(ADMIN_PIN_KEY) || '');
-  const [pinInput, setPinInput] = useState('');
+  const [creds, setCreds] = useState(() => loadSavedCreds());
+  const [usernameInput, setUsernameInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
   const [authed, setAuthed] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [arena, setArena] = useState('live'); // 'live' | 'test'
   const [adminState, setAdminState] = useState(null);
+  const [netInfo, setNetInfo] = useState(null);
   const [tab, setTab] = useState('live'); // live | questions | settings
   const [selectedRound, setSelectedRound] = useState(1);
   const [toast, setToast] = useState('');
@@ -37,25 +53,59 @@ export default function AdminPage() {
     setTimeout(() => setToast(''), 3200);
   };
 
+  const adminHeaders = (extra = {}) => ({
+    'x-admin-user': creds?.username || '',
+    'x-admin-pin': creds?.password || '',
+    'x-arena': arena,
+    ...extra,
+  });
+
   useEffect(() => {
     const onAdminState = (s) => setAdminState(s);
     const onConnect = () => {
-      const saved = sessionStorage.getItem(ADMIN_PIN_KEY);
+      const saved = loadSavedCreds();
       if (saved) {
-        socket.emit('admin:auth', { pin: saved }, (res) => {
-          if (res?.ok) setAuthed(true);
-        });
+        socket.emit(
+          'admin:auth',
+          { username: saved.username, password: saved.password, arena },
+          (res) => {
+            if (res?.ok) {
+              setAuthed(true);
+            } else {
+              sessionStorage.removeItem(ADMIN_CREDS_KEY);
+              setCreds(null);
+              setAuthed(false);
+            }
+          }
+        );
       }
     };
     socket.on('admin:state', onAdminState);
     socket.on('connect', onConnect);
-    if (socket.connected && pin) onConnect();
+    if (socket.connected && creds) onConnect();
+
+    const originQuery =
+      typeof window !== 'undefined' ? `?origin=${encodeURIComponent(window.location.origin)}` : '';
+    fetch(apiUrl(`/api/network-info${originQuery}`))
+      .then((r) => r.json())
+      .then(setNetInfo)
+      .catch(() => {});
 
     return () => {
       socket.off('admin:state', onAdminState);
       socket.off('connect', onConnect);
     };
-  }, [pin]);
+  }, [creds]);
+
+  useEffect(() => {
+    if (authed && socket.connected) {
+      socket.emit('admin:select_arena', { arena }, (res) => {
+        if (!res?.ok) {
+          showToast(`Could not switch to ${arena} arena`);
+        }
+      });
+    }
+  }, [arena, authed]);
 
   const { remainingSec } = useServerCountdown(
     adminState?.questionEndsAt,
@@ -66,19 +116,52 @@ export default function AdminPage() {
   const handleLogin = (e) => {
     e.preventDefault();
     setAuthError('');
-    socket.emit('admin:auth', { pin: pinInput }, (res) => {
+    const username = usernameInput.trim();
+    const password = passwordInput;
+    if (!username || !password) {
+      setAuthError('Enter both username and password');
+      return;
+    }
+    socket.emit('admin:auth', { username, password, arena }, (res) => {
       if (res?.ok) {
-        sessionStorage.setItem(ADMIN_PIN_KEY, pinInput);
-        setPin(pinInput);
+        const nextCreds = { username, password };
+        sessionStorage.setItem(ADMIN_CREDS_KEY, JSON.stringify(nextCreds));
+        setCreds(nextCreds);
+        setPasswordInput('');
         setAuthed(true);
       } else {
-        setAuthError(res?.error || 'Invalid PIN');
+        setAuthError(res?.error || 'Invalid username or password');
       }
     });
   };
 
+  const handleSignOut = () => {
+    sessionStorage.removeItem(ADMIN_CREDS_KEY);
+    setCreds(null);
+    setAuthed(false);
+    setAdminState(null);
+    setUsernameInput('');
+    setPasswordInput('');
+    socket.disconnect();
+    socket.connect();
+  };
+
+  const handleSyncLiveToTest = async () => {
+    try {
+      const res = await fetch(apiUrl('/api/admin/sync-questions-to-test'), {
+        method: 'POST',
+        headers: adminHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Sync failed');
+      showToast(`Synced ${data.count} questions from Live Arena into Test Sandbox!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+
   const emitAdmin = (event, payload = {}, successMsg = '') => {
-    socket.emit(event, payload, (res) => {
+    socket.emit(event, { ...payload, arena }, (res) => {
       if (!res?.ok) {
         showToast(`Error: ${res?.error || 'Action failed'}`);
       } else if (successMsg) {
@@ -92,7 +175,7 @@ export default function AdminPage() {
     fd.append('images', file);
     const res = await fetch(apiUrl('/api/admin/upload'), {
       method: 'POST',
-      headers: { 'x-admin-pin': pin },
+      headers: adminHeaders(),
       body: fd,
     });
     const data = await res.json();
@@ -163,10 +246,9 @@ export default function AdminPage() {
 
       const res = await fetch(apiUrl('/api/admin/questions'), {
         method: 'POST',
-        headers: {
+        headers: adminHeaders({
           'Content-Type': 'application/json',
-          'x-admin-pin': pin,
-        },
+        }),
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -193,7 +275,7 @@ export default function AdminPage() {
   const handleDeleteQuestion = async (id) => {
     const res = await fetch(apiUrl(`/api/admin/questions/${id}`), {
       method: 'DELETE',
-      headers: { 'x-admin-pin': pin },
+      headers: adminHeaders(),
     });
     if (res.ok) showToast('Question deleted');
   };
@@ -201,7 +283,7 @@ export default function AdminPage() {
   const handleShuffleRound = async (round) => {
     const res = await fetch(apiUrl(`/api/admin/questions/shuffle/${round}`), {
       method: 'POST',
-      headers: { 'x-admin-pin': pin },
+      headers: adminHeaders(),
     });
     if (res.ok) showToast(`Round ${round} questions & slots shuffled!`);
   };
@@ -219,30 +301,47 @@ export default function AdminPage() {
             <div className="text-center flex flex-col items-center gap-gutter-xs">
               <div className="w-12 h-12 rounded-md bg-pink-tint border-2 border-ink flex items-center justify-center text-light-on-secondary-container">
                 <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
-                  key
+                  lock
                 </span>
               </div>
-              <h1 className="font-pixel text-body-md text-light-on-surface mt-1">HOST ACCESS GATE</h1>
+              <h1 className="font-pixel text-body-md text-light-on-surface mt-1">HOST SIGN IN</h1>
               <p className="font-mono text-label-sm text-light-on-surface-variant">
-                ENTER ADMIN PIN (DEFAULT: <strong className="text-light-primary">admin123</strong>)
+                AUTHORIZED EVENT HOST CREDENTIALS REQUIRED
               </p>
             </div>
 
             <form onSubmit={handleLogin} className="flex flex-col gap-gutter-sm">
-              <input
-                type="password"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Admin PIN..."
-                autoFocus
-                className="w-full px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-body-lg focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary"
-              />
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-label-sm text-light-on-surface-variant">USERNAME</span>
+                <input
+                  type="text"
+                  value={usernameInput}
+                  onChange={(e) => setUsernameInput(e.target.value)}
+                  placeholder="Enter host username..."
+                  autoComplete="username"
+                  autoFocus
+                  className="w-full px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-body-lg focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-label-sm text-light-on-surface-variant">PASSWORD</span>
+                <input
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Enter host password..."
+                  autoComplete="current-password"
+                  className="w-full px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-body-lg focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary"
+                />
+              </label>
+
               {authError && <p className="font-mono text-label-sm text-light-error">{authError}</p>}
               <button
                 type="submit"
-                className="w-full px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer transition-transform duration-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
+                className="w-full mt-1 px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer transition-transform duration-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
               >
-                Unlock Console
+                Sign In to Console
               </button>
             </form>
           </div>
@@ -309,6 +408,32 @@ export default function AdminPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-gutter-sm">
+            {/* Arena Room Switcher */}
+            <div className="inline-flex rounded-md bg-light-surface-bright border-2 border-ink p-1 arcade-shadow-sm gap-1">
+              {[
+                { id: 'live', label: 'Live Arena (30P)', icon: 'public' },
+                { id: 'test', label: 'Test Sandbox', icon: 'science' },
+              ].map(({ id, label, icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setArena(id)}
+                  className={`inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-sm font-mono text-label-sm transition ${
+                    arena === id
+                      ? id === 'test'
+                        ? 'bg-pink-tint text-light-on-secondary-container border border-ink font-bold'
+                        : 'bg-light-primary text-light-on-primary border border-ink font-bold'
+                      : 'text-light-on-surface hover:bg-blue-tint'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                    {icon}
+                  </span>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+
             {/* Console Tabs */}
             <div className="inline-flex rounded-md bg-light-surface-bright border-2 border-ink p-1 arcade-shadow-sm gap-1">
               {[
@@ -335,7 +460,7 @@ export default function AdminPage() {
             </div>
 
             <a
-              href="/screen"
+              href={arena === 'test' ? ROUTES.BIG_SCREEN_TEST : ROUTES.BIG_SCREEN_LIVE}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:bg-pink-tint hover:-translate-y-0.5"
@@ -343,11 +468,11 @@ export default function AdminPage() {
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                 cast
               </span>
-              Open Projector Window
+              Open {arena === 'test' ? 'Test' : 'Live'} Screen
             </a>
 
             <a
-              href="/"
+              href={arena === 'test' ? ROUTES.JOIN_TEST : ROUTES.JOIN_LIVE}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
@@ -355,12 +480,12 @@ export default function AdminPage() {
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                 smartphone
               </span>
-              Player View
+              {arena === 'test' ? 'Test Player' : 'Live Player'}
             </a>
 
             <button
               type="button"
-              onClick={() => window.open(`/?slot=test_${Date.now()}`, '_blank', 'noopener')}
+              onClick={() => window.open(`${ROUTES.JOIN_TEST}?slot=test_${Date.now()}`, '_blank', 'noopener')}
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
             >
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -368,8 +493,98 @@ export default function AdminPage() {
               </span>
               + Test Player
             </button>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-light-error-container text-light-on-error-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                logout
+              </span>
+              Sign Out
+            </button>
           </div>
         </header>
+
+        {/* Dual Arena Join QR & Access Codes Bar */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+          {[
+            {
+              key: 'live',
+              title: '30-PARTICIPANT LIVE ARENA',
+              badge: arena === 'live' ? 'ACTIVE CONTROL' : 'LIVE ROOM',
+              info: netInfo?.live,
+              fallbackRoute: ROUTES.JOIN_LIVE,
+              screenRoute: ROUTES.BIG_SCREEN_LIVE,
+              code: ARENA_CODES.live,
+              cardBg: arena === 'live' ? 'bg-blue-tint' : 'bg-light-surface-bright',
+            },
+            {
+              key: 'test',
+              title: 'ISOLATED TEST SANDBOX',
+              badge: arena === 'test' ? 'ACTIVE CONTROL' : 'SAFE TEST ROOM',
+              info: netInfo?.test,
+              fallbackRoute: ROUTES.JOIN_TEST,
+              screenRoute: ROUTES.BIG_SCREEN_TEST,
+              code: ARENA_CODES.test,
+              cardBg: arena === 'test' ? 'bg-pink-tint' : 'bg-light-surface-bright',
+            },
+          ].map((card) => {
+            const joinUrl =
+              card.info?.joinUrl ||
+              (typeof window !== 'undefined' ? `${window.location.origin}${card.fallbackRoute}` : card.fallbackRoute);
+            return (
+              <div
+                key={card.key}
+                className={`p-gutter-md ${card.cardBg} border-2 border-ink rounded-lg arcade-shadow-sm flex items-center gap-gutter-md`}
+              >
+                {card.info?.qrDataUrl && (
+                  <img
+                    src={card.info.qrDataUrl}
+                    alt={`${card.title} QR`}
+                    className="w-24 h-24 rounded-md border-2 border-ink bg-light-surface-bright p-1 shrink-0"
+                  />
+                )}
+                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-pixel text-label-sm text-light-on-surface">{card.title}</span>
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-light-surface-bright border border-ink font-bold text-ink">
+                      CODE: {card.info?.code || card.code}
+                    </span>
+                  </div>
+                  <div className="font-mono text-label-sm text-light-on-surface-variant break-all">{joinUrl}</div>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <button
+                      type="button"
+                      onClick={() => setArena(card.key)}
+                      className="px-2 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-mono text-[11px] text-light-primary hover:bg-light-primary hover:text-light-on-primary transition"
+                    >
+                      {arena === card.key ? 'Controlling Now' : 'Switch Control Here'}
+                    </button>
+                    <a
+                      href={card.screenRoute}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-2 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-mono text-[11px] text-ink hover:underline"
+                    >
+                      Screen
+                    </a>
+                    {card.key === 'test' && (
+                      <button
+                        type="button"
+                        onClick={handleSyncLiveToTest}
+                        className="px-2 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-mono text-[11px] text-light-on-secondary-container hover:bg-light-primary hover:text-light-on-primary transition"
+                      >
+                        Sync Live Qs &rarr; Test
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
 
         {/* Round Stage Switcher & Quick Controls */}
         <nav aria-label="Game round stages" className="flex flex-wrap items-center gap-gutter-sm">
@@ -1029,7 +1244,7 @@ export default function AdminPage() {
                     onClick={async () => {
                       await fetch(apiUrl('/api/admin/questions/clear-demo'), {
                         method: 'POST',
-                        headers: { 'x-admin-pin': pin },
+                        headers: adminHeaders(),
                       });
                       showToast('Removed demo sample questions');
                     }}
@@ -1042,7 +1257,7 @@ export default function AdminPage() {
                     onClick={async () => {
                       await fetch(apiUrl('/api/admin/questions/restore-demo'), {
                         method: 'POST',
-                        headers: { 'x-admin-pin': pin },
+                        headers: adminHeaders(),
                       });
                       showToast('Demo samples restored');
                     }}

@@ -5,8 +5,15 @@ const { createSeedQuestions } = require('./seed');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
-const QUESTIONS_FILE = path.join(DATA_DIR, 'questions.json');
-const STATE_FILE = path.join(DATA_DIR, 'state.json');
+
+function getArenaFiles(arena) {
+  const safeArena = arena === 'test' ? 'test' : 'live';
+  return {
+    arena: safeArena,
+    questionsFile: path.join(DATA_DIR, safeArena === 'test' ? 'questions_test.json' : 'questions.json'),
+    stateFile: path.join(DATA_DIR, safeArena === 'test' ? 'state_test.json' : 'state.json'),
+  };
+}
 
 function ensureDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -67,8 +74,12 @@ function createDefaultState() {
 }
 
 class GameStore {
-  constructor() {
+  constructor(arena = 'live') {
     ensureDirs();
+    const files = getArenaFiles(arena);
+    this.arena = files.arena;
+    this.questionsFile = files.questionsFile;
+    this.stateFile = files.stateFile;
     this.questions = this.loadQuestions();
     this.state = this.loadState();
     // Mark all players disconnected on fresh boot until sockets reconnect
@@ -80,23 +91,33 @@ class GameStore {
 
   loadQuestions() {
     try {
-      if (fs.existsSync(QUESTIONS_FILE)) {
-        const raw = fs.readFileSync(QUESTIONS_FILE, 'utf8');
+      if (fs.existsSync(this.questionsFile)) {
+        const raw = fs.readFileSync(this.questionsFile, 'utf8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } else if (this.arena === 'test') {
+        const liveQuestionsFile = getArenaFiles('live').questionsFile;
+        if (fs.existsSync(liveQuestionsFile)) {
+          const liveRaw = fs.readFileSync(liveQuestionsFile, 'utf8');
+          const parsed = JSON.parse(liveRaw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this.writeAtomic(this.questionsFile, parsed);
+            return parsed;
+          }
+        }
       }
     } catch (err) {
-      console.error('Failed to read questions.json, falling back to seed:', err);
+      console.error(`Failed to read ${this.questionsFile}, falling back to seed:`, err);
     }
     const seeded = createSeedQuestions();
-    this.writeAtomic(QUESTIONS_FILE, seeded);
+    this.writeAtomic(this.questionsFile, seeded);
     return seeded;
   }
 
   loadState() {
     try {
-      if (fs.existsSync(STATE_FILE)) {
-        const raw = fs.readFileSync(STATE_FILE, 'utf8');
+      if (fs.existsSync(this.stateFile)) {
+        const raw = fs.readFileSync(this.stateFile, 'utf8');
         const parsed = JSON.parse(raw);
         return {
           ...createDefaultState(),
@@ -111,10 +132,10 @@ class GameStore {
         };
       }
     } catch (err) {
-      console.error('Failed to read state.json, starting fresh:', err);
+      console.error(`Failed to read ${this.stateFile}, starting fresh:`, err);
     }
     const fresh = createDefaultState();
-    this.writeAtomic(STATE_FILE, fresh);
+    this.writeAtomic(this.stateFile, fresh);
     return fresh;
   }
 
@@ -125,11 +146,16 @@ class GameStore {
   }
 
   saveQuestions() {
-    this.writeAtomic(QUESTIONS_FILE, this.questions);
+    this.writeAtomic(this.questionsFile, this.questions);
   }
 
   saveState() {
-    this.writeAtomic(STATE_FILE, this.state);
+    this.writeAtomic(this.stateFile, this.state);
+  }
+
+  replaceQuestions(questionsList) {
+    this.questions = JSON.parse(JSON.stringify(questionsList || []));
+    this.saveQuestions();
   }
 
   // --- Leaderboard & Qualification Logic ---

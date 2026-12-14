@@ -13,21 +13,32 @@ const ROUND_LABELS = {
   4: 'ROUND 4 • 30-SECOND FINALE BLITZ',
 };
 
-export default function BigScreenPage() {
+export default function BigScreenPage({ arena = 'live' }) {
   const [gameState, setGameState] = useState(null);
   const [netInfo, setNetInfo] = useState(null);
 
   useEffect(() => {
+    const onConnect = () => {
+      socket.emit('arena:join', { arena });
+    };
     const onState = (s) => setGameState(s);
+    socket.on('connect', onConnect);
     socket.on('game:state', onState);
-    const originParam =
-      typeof window !== 'undefined' ? `?origin=${encodeURIComponent(window.location.origin)}` : '';
-    fetch(apiUrl(`/api/network-info${originParam}`))
+    if (socket.connected) onConnect();
+
+    const originQuery =
+      typeof window !== 'undefined'
+        ? `origin=${encodeURIComponent(window.location.origin)}&arena=${encodeURIComponent(arena)}`
+        : `arena=${encodeURIComponent(arena)}`;
+    fetch(apiUrl(`/api/network-info?${originQuery}`))
       .then((r) => r.json())
       .then(setNetInfo)
       .catch(() => {});
-    return () => socket.off('game:state', onState);
-  }, []);
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('game:state', onState);
+    };
+  }, [arena]);
 
   useEffect(() => {
     if (gameState?.phase === 'FINALE_PODIUM') {
@@ -98,6 +109,11 @@ export default function BigScreenPage() {
             <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full arcade-shadow-sm tabular-nums">
               {stageLabel}
             </span>
+            {arena === 'test' && (
+              <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm font-bold">
+                TEST SANDBOX
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-gutter-sm">
@@ -161,17 +177,26 @@ export default function BigScreenPage() {
                       className="w-32 h-32 rounded-md border-2 border-ink bg-light-surface-bright p-1 shrink-0"
                     />
                     <div className="min-w-0 flex flex-col gap-gutter-xs">
-                      <span className="inline-flex items-center gap-1 font-pixel text-label-sm text-light-primary">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          qr_code_2
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-pixel text-label-sm text-light-primary">
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            qr_code_2
+                          </span>
+                          SCAN TO JOIN
                         </span>
-                        SCAN TO JOIN
-                      </span>
+                        {netInfo.code && (
+                          <span className="font-pixel text-label-sm px-2 py-0.5 bg-light-surface-bright border-2 border-ink rounded-sm text-ink">
+                            CODE: {netInfo.code}
+                          </span>
+                        )}
+                      </div>
                       <div className="font-mono text-title-md font-bold text-ink break-all">
                         {netInfo.joinUrl}
                       </div>
                       <p className="font-body text-body-md text-light-on-surface-variant">
-                        Connect to the event Wi-Fi, scan the QR, and pick your pixel hero!
+                        {arena === 'test'
+                          ? 'Isolated Test Sandbox QR — safe to test without affecting live participants.'
+                          : 'Scan the QR or enter the Arena Code above, then pick your pixel hero!'}
                       </p>
                     </div>
                   </div>

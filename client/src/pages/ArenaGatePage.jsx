@@ -1,0 +1,82 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { resolveRouteFromCode } from '../routes';
+
+export default function ArenaGatePage() {
+  const navigate = useNavigate();
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const targetRoute = resolveRouteFromCode(code);
+    if (!targetRoute) {
+      setError('Invalid event code. Scan the QR code on the Big Screen or ask the host.');
+      return;
+    }
+    navigate(targetRoute);
+  };
+
+  return (
+    <div className="min-h-screen w-full pixel-heart-bg flex items-center justify-center p-gutter-lg">
+      <div className="w-full max-w-md flex flex-col items-center gap-gutter-md">
+        <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs">
+          <span className="font-pixel text-title-md pixel-title-glow">AI IMPOSTER</span>
+        </div>
+
+        <div className="w-full p-gutter-xl bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+          <div className="text-center flex flex-col items-center gap-gutter-xs">
+            <div className="w-12 h-12 rounded-md bg-blue-tint border-2 border-ink flex items-center justify-center text-light-primary">
+              <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                qr_code_scanner
+              </span>
+            </div>
+            <h1 className="font-pixel text-body-md text-light-on-surface mt-1">ARENA ACCESS GATE</h1>
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              Scan the QR code on the Big Screen or enter your 6-character event access code below.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-sm">
+            <label htmlFor="arena-code" className="flex flex-col gap-1">
+              <span className="font-mono text-label-sm text-light-on-surface-variant uppercase">
+                Event Access Code
+              </span>
+              <input
+                id="arena-code"
+                type="text"
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.toUpperCase());
+                  if (error) setError('');
+                }}
+                placeholder="ENTER 6-CHAR CODE"
+                autoComplete="off"
+                autoFocus
+                maxLength={12}
+                className="w-full px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm text-center font-pixel text-title-md tracking-[0.25em] uppercase focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary"
+              />
+            </label>
+
+            {error && (
+              <div className="px-gutter-md py-gutter-xs bg-light-error-container border-2 border-ink rounded-md font-mono text-label-sm text-light-on-error-container text-center">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full mt-1 px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer transition-transform duration-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
+            >
+              Enter Arena
+            </button>
+          </form>
+
+          <p className="font-mono text-[11px] text-light-on-surface-variant text-center pt-gutter-xs border-t border-light-outline-variant">
+            PROTECTED LOBBY &bull; ASK HOST OR SCAN QR TO JOIN
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
