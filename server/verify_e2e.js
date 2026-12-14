@@ -94,12 +94,21 @@ async function run() {
     });
     await emitAck(bigScreen, 'arena:join', { arena: 'live' });
 
+    // Check health endpoint (must return HTTP 200 with live & test states)
+    const healthRes = await fetch(`${BASE_URL}/api/health`);
+    assert.strictEqual(healthRes.status, 200, 'Health endpoint returns 200');
+    const healthJson = await healthRes.json();
+    assert.strictEqual(healthJson.ok, true, 'Health check ok');
+    assert(healthJson.live && healthJson.test, 'Health check exposes live and test states');
+
     // Check dual QR/network endpoint & unguessable SPA routes
     const netRes = await fetch(`${BASE_URL}/api/network-info`);
     const netJson = await netRes.json();
     assert(netJson.qrDataUrl && netJson.qrDataUrl.startsWith('data:image/png'), 'Live QR code generated');
-    assert(netJson.live?.joinUrl.endsWith('/play-8m4k2v'), 'Live QR encodes unguessable join route');
-    assert(netJson.test?.joinUrl.endsWith('/play-t3n7q5'), 'Test QR encodes unguessable test route');
+    assert(netJson.live?.joinUrl.endsWith('/?code=8M4K2V'), 'Live QR flows through / with code=8M4K2V');
+    assert(netJson.live?.directJoinUrl.endsWith('/play-8m4k2v'), 'Live direct route matches');
+    assert(netJson.test?.joinUrl.endsWith('/?code=T3N7Q5'), 'Test QR flows through / with code=T3N7Q5');
+    assert(netJson.test?.directJoinUrl.endsWith('/play-t3n7q5'), 'Test direct route matches');
     assert(netJson.test?.qrDataUrl?.startsWith('data:image/png'), 'Test QR code generated');
     assert.strictEqual(netJson.live.code, '8M4K2V', 'Live arena code matches');
     assert.strictEqual(netJson.test.code, 'T3N7Q5', 'Test arena code matches');
@@ -222,7 +231,7 @@ async function run() {
     // Clean reset after live test so live state.json is pristine
     await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'live' });
 
-    console.log('9. Verifying isolated Test Sandbox arena...');
+    console.log('9. Verifying full Admin-approved 4-round flow in isolated Test Sandbox arena...');
     const testScreen = await connectClient();
     sockets.push(testScreen);
     let latestTestState = null;
@@ -244,8 +253,33 @@ async function run() {
     assert.strictEqual(latestTestState.totalPlayers, 1, 'Test arena has SoloTester');
     assert.strictEqual(latestPublicState.totalPlayers, 0, 'Live arena stays completely isolated from Test arena');
 
+    for (const r of [1, 2, 3]) {
+      const q = latestAdminState.questions.find((item) => item.round === r);
+      await emitAck(admin, 'admin:start_question', { questionId: q.id, arena: 'test' });
+      await wait(100);
+      assert.strictEqual(latestTestState.phase, 'QUESTION', `Test Round ${r} started`);
+      const correctSlot = latestAdminState.adminLiveStats.correctSlot;
+      await emitAck(testPlayer, 'player:answer', { choice: correctSlot });
+      await emitAck(admin, 'admin:reveal', { arena: 'test' });
+      await wait(100);
+      assert.strictEqual(latestTestState.phase, 'REVEAL', `Test Round ${r} revealed`);
+    }
+
+    await emitAck(admin, 'admin:qualify_finalists', { count: 5, arena: 'test' });
+    await wait(100);
+    assert.strictEqual(latestTestState.phase, 'QUALIFICATION', 'Test qualification shown');
+    const q4 = latestAdminState.questions.find((item) => item.round === 4);
+    await emitAck(admin, 'admin:start_question', { questionId: q4.id, arena: 'test' });
+    await wait(100);
+    await emitAck(testPlayer, 'player:answer', { choice: latestAdminState.adminLiveStats.correctSlot });
+    await emitAck(admin, 'admin:reveal', { arena: 'test' });
+    await emitAck(admin, 'admin:show_podium', { arena: 'test' });
+    await wait(100);
+    assert.strictEqual(latestTestState.phase, 'FINALE_PODIUM', 'Test Finale Podium reached');
+    assert(latestTestState.leaderboard[0].score > 0, 'SoloTester scored in Test Sandbox');
+
     await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'test' });
-    console.log('ALL E2E TESTS PASSED (auth, dual QR, unguessable routes, 30 live players, isolated test sandbox)!');
+    console.log('ALL E2E TESTS PASSED (health, auth, dual QR via /, unguessable routes, 30 live players, full test sandbox)!');
   } finally {
     for (const s of sockets) s.disconnect();
     serverProc.kill();

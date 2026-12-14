@@ -1,11 +1,58 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { apiUrl } from '../config';
 import { resolveRouteFromCode } from '../routes';
 
 export default function ArenaGatePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [serverReady, setServerReady] = useState(null); // null = checking, true = online, false = waking
+
+  // If QR scanned -> https://ai-imposter-tau.vercel.app/?code=8M4K2V (or T3N7Q5), route automatically via '/'
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const qrCode = params.get('code');
+    if (qrCode) {
+      const targetRoute = resolveRouteFromCode(qrCode);
+      if (targetRoute) {
+        navigate(targetRoute, { replace: true });
+        return;
+      }
+      setCode(qrCode.toUpperCase());
+      setError('Invalid QR arena code. Ask the host for the current event code.');
+    }
+  }, [location.search, navigate]);
+
+  // Ping /api/health so Render wakes up early while students enter the code
+  useEffect(() => {
+    let active = true;
+    let timer = null;
+
+    const checkHealth = async () => {
+      try {
+        const res = await fetch(apiUrl('/api/health'));
+        const data = await res.json().catch(() => null);
+        if (active && res.ok && data?.ok) {
+          setServerReady(true);
+          return;
+        }
+      } catch {
+        // ignore network wakeup error
+      }
+      if (active) {
+        setServerReady(false);
+        timer = setTimeout(checkHealth, 4000);
+      }
+    };
+
+    checkHealth();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -35,6 +82,26 @@ export default function ArenaGatePage() {
             <p className="font-body text-body-md text-light-on-surface-variant">
               Scan the QR code on the Big Screen or enter your 6-character event access code below.
             </p>
+            <div
+              className={`mt-1 inline-flex items-center gap-1.5 px-gutter-sm py-0.5 rounded-full border border-ink font-mono text-[11px] ${
+                serverReady === true
+                  ? 'bg-pink-tint text-success'
+                  : 'bg-blue-tint text-light-primary'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  serverReady === true ? 'bg-success' : 'bg-light-primary animate-pulse'
+                }`}
+              />
+              <span>
+                {serverReady === true
+                  ? 'GAME SERVER ONLINE'
+                  : serverReady === false
+                  ? 'WAKING GAME SERVER...'
+                  : 'CHECKING GAME SERVER...'}
+              </span>
+            </div>
           </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-sm">

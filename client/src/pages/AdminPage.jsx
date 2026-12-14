@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { socket, useServerCountdown } from '../socket';
 import { apiUrl, assetUrl } from '../config';
 import { ARENA_CODES, ROUTES } from '../routes';
@@ -24,8 +24,11 @@ export default function AdminPage() {
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [authed, setAuthed] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [connected, setConnected] = useState(socket.connected);
   const [authError, setAuthError] = useState('');
   const [arena, setArena] = useState('live'); // 'live' | 'test'
+  const arenaRef = useRef(arena);
   const [adminState, setAdminState] = useState(null);
   const [netInfo, setNetInfo] = useState(null);
   const [tab, setTab] = useState('live'); // live | questions | settings
@@ -61,13 +64,31 @@ export default function AdminPage() {
   });
 
   useEffect(() => {
+    arenaRef.current = arena;
+  }, [arena]);
+
+  const refreshNetInfo = () => {
+    const originQuery =
+      typeof window !== 'undefined' ? `?origin=${encodeURIComponent(window.location.origin)}` : '';
+    fetch(apiUrl(`/api/network-info${originQuery}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.live && data?.test) setNetInfo(data);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
     const onAdminState = (s) => setAdminState(s);
+    const onDisconnect = () => setConnected(false);
     const onConnect = () => {
+      setConnected(true);
+      refreshNetInfo();
       const saved = loadSavedCreds();
       if (saved) {
         socket.emit(
           'admin:auth',
-          { username: saved.username, password: saved.password, arena },
+          { username: saved.username, password: saved.password, arena: arenaRef.current },
           (res) => {
             if (res?.ok) {
               setAuthed(true);
@@ -82,18 +103,17 @@ export default function AdminPage() {
     };
     socket.on('admin:state', onAdminState);
     socket.on('connect', onConnect);
-    if (socket.connected && creds) onConnect();
-
-    const originQuery =
-      typeof window !== 'undefined' ? `?origin=${encodeURIComponent(window.location.origin)}` : '';
-    fetch(apiUrl(`/api/network-info${originQuery}`))
-      .then((r) => r.json())
-      .then(setNetInfo)
-      .catch(() => {});
+    socket.on('disconnect', onDisconnect);
+    if (socket.connected) {
+      onConnect();
+    } else {
+      refreshNetInfo();
+    }
 
     return () => {
       socket.off('admin:state', onAdminState);
       socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
     };
   }, [creds]);
 
@@ -113,7 +133,7 @@ export default function AdminPage() {
     adminState?.timerExpired
   );
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
     const username = usernameInput.trim();
@@ -122,17 +142,48 @@ export default function AdminPage() {
       setAuthError('Enter both username and password');
       return;
     }
-    socket.emit('admin:auth', { username, password, arena }, (res) => {
-      if (res?.ok) {
-        const nextCreds = { username, password };
-        sessionStorage.setItem(ADMIN_CREDS_KEY, JSON.stringify(nextCreds));
-        setCreds(nextCreds);
-        setPasswordInput('');
-        setAuthed(true);
-      } else {
-        setAuthError(res?.error || 'Invalid username or password');
+
+    setSigningIn(true);
+    try {
+      if (socket.connected) {
+        socket.emit('admin:auth', { username, password, arena: arenaRef.current }, (res) => {
+          setSigningIn(false);
+          if (res?.ok) {
+            const nextCreds = { username, password };
+            sessionStorage.setItem(ADMIN_CREDS_KEY, JSON.stringify(nextCreds));
+            setCreds(nextCreds);
+            setPasswordInput('');
+            setAuthed(true);
+          } else {
+            setAuthError(res?.error || 'Invalid username or password');
+          }
+        });
+        return;
       }
-    });
+
+      const verifyRes = await fetch(apiUrl('/api/admin/verify'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const verifyData = await verifyRes.json().catch(() => null);
+      if (!verifyRes.ok || !verifyData?.ok) {
+        setAuthError(verifyData?.error || 'Game server is waking up — wait a few seconds and retry.');
+        setSigningIn(false);
+        return;
+      }
+
+      const nextCreds = { username, password };
+      sessionStorage.setItem(ADMIN_CREDS_KEY, JSON.stringify(nextCreds));
+      setCreds(nextCreds);
+      setPasswordInput('');
+      setAuthed(true);
+      setSigningIn(false);
+      if (!socket.connected) socket.connect();
+    } catch {
+      setAuthError('Cannot reach game server yet (Render may be waking up). Please retry in a few seconds.');
+      setSigningIn(false);
+    }
   };
 
   const handleSignOut = () => {
@@ -161,6 +212,10 @@ export default function AdminPage() {
   };
 
   const emitAdmin = (event, payload = {}, successMsg = '') => {
+    if (!socket.connected) {
+      showToast('Reconnecting to game server — please wait and try again.');
+      return;
+    }
     socket.emit(event, { ...payload, arena }, (res) => {
       if (!res?.ok) {
         showToast(`Error: ${res?.error || 'Action failed'}`);
@@ -308,6 +363,14 @@ export default function AdminPage() {
               <p className="font-mono text-label-sm text-light-on-surface-variant">
                 AUTHORIZED EVENT HOST CREDENTIALS REQUIRED
               </p>
+              <div
+                className={`mt-1 inline-flex items-center gap-1.5 px-gutter-sm py-0.5 rounded-full border border-ink font-mono text-[11px] ${
+                  connected ? 'bg-pink-tint text-success' : 'bg-blue-tint text-light-primary'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${connected ? 'bg-success' : 'bg-light-primary animate-pulse'}`} />
+                <span>{connected ? 'GAME SERVER ONLINE' : 'CONNECTING TO GAME SERVER...'}</span>
+              </div>
             </div>
 
             <form onSubmit={handleLogin} className="flex flex-col gap-gutter-sm">
@@ -339,9 +402,10 @@ export default function AdminPage() {
               {authError && <p className="font-mono text-label-sm text-light-error">{authError}</p>}
               <button
                 type="submit"
-                className="w-full mt-1 px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer transition-transform duration-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
+                disabled={signingIn}
+                className="w-full mt-1 px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer transition-transform duration-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-60"
               >
-                Sign In to Console
+                {signingIn ? 'Signing In...' : 'Sign In to Console'}
               </button>
             </form>
           </div>
@@ -401,6 +465,14 @@ export default function AdminPage() {
             </div>
             <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full arcade-shadow-sm tabular-nums">
               {adminState.connectedPlayers} / {adminState.totalPlayers} PLAYERS JOINED
+            </span>
+            <span
+              className={`font-mono text-label-sm px-gutter-sm py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm inline-flex items-center gap-1.5 ${
+                connected ? 'bg-light-surface-bright text-success' : 'bg-light-error-container text-light-on-error-container'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${connected ? 'bg-success' : 'bg-light-error animate-pulse'}`} />
+              {connected ? 'SERVER ONLINE' : 'RECONNECTING...'}
             </span>
             <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
               PHASE: {phase}

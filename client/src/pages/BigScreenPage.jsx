@@ -18,22 +18,32 @@ export default function BigScreenPage({ arena = 'live' }) {
   const [netInfo, setNetInfo] = useState(null);
 
   useEffect(() => {
+    const fetchNetInfo = () => {
+      const originQuery =
+        typeof window !== 'undefined'
+          ? `origin=${encodeURIComponent(window.location.origin)}&arena=${encodeURIComponent(arena)}`
+          : `arena=${encodeURIComponent(arena)}`;
+      fetch(apiUrl(`/api/network-info?${originQuery}`))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.qrDataUrl) setNetInfo(data);
+        })
+        .catch(() => {});
+    };
+
     const onConnect = () => {
       socket.emit('arena:join', { arena });
+      fetchNetInfo();
     };
     const onState = (s) => setGameState(s);
     socket.on('connect', onConnect);
     socket.on('game:state', onState);
-    if (socket.connected) onConnect();
+    if (socket.connected) {
+      onConnect();
+    } else {
+      fetchNetInfo();
+    }
 
-    const originQuery =
-      typeof window !== 'undefined'
-        ? `origin=${encodeURIComponent(window.location.origin)}&arena=${encodeURIComponent(arena)}`
-        : `arena=${encodeURIComponent(arena)}`;
-    fetch(apiUrl(`/api/network-info?${originQuery}`))
-      .then((r) => r.json())
-      .then(setNetInfo)
-      .catch(() => {});
     return () => {
       socket.off('connect', onConnect);
       socket.off('game:state', onState);

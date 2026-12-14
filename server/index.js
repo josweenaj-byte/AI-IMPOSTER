@@ -50,11 +50,27 @@ function getStore(arena) {
   return stores[normalizeArena(arena)];
 }
 
-app.use(cors());
+app.use(
+  cors({
+    origin: '*',
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'x-admin-user', 'x-admin-pin', 'x-arena'],
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, phase: store.state.phase, players: Object.keys(store.state.players).length });
+  res.json({
+    ok: true,
+    live: {
+      phase: stores.live.state.phase,
+      players: Object.keys(stores.live.state.players).length,
+    },
+    test: {
+      phase: stores.test.state.phase,
+      players: Object.keys(stores.test.state.players).length,
+    },
+  });
 });
 
 // Anonymized upload storage: strips original filename to eliminate any pattern/clue
@@ -116,8 +132,10 @@ app.get('/api/network-info', async (req, res) => {
       ? `http://${lanIp}:${PORT}`
       : `${protocol}://${hostHeader}`;
 
-    const liveJoinUrl = `${baseOrigin}${ARENA_CONFIG.live.joinPath}`;
-    const testJoinUrl = `${baseOrigin}${ARENA_CONFIG.test.joinPath}`;
+    const liveJoinUrl = `${baseOrigin}/?code=${ARENA_CONFIG.live.code}`;
+    const testJoinUrl = `${baseOrigin}/?code=${ARENA_CONFIG.test.code}`;
+    const liveDirectUrl = `${baseOrigin}${ARENA_CONFIG.live.joinPath}`;
+    const testDirectUrl = `${baseOrigin}${ARENA_CONFIG.test.joinPath}`;
 
     const [liveQrDataUrl, testQrDataUrl] = await Promise.all([
       QRCode.toDataURL(liveJoinUrl, {
@@ -135,12 +153,14 @@ app.get('/api/network-info', async (req, res) => {
     const liveInfo = {
       arena: 'live',
       joinUrl: liveJoinUrl,
+      directJoinUrl: liveDirectUrl,
       code: ARENA_CONFIG.live.code,
       qrDataUrl: liveQrDataUrl,
     };
     const testInfo = {
       arena: 'test',
       joinUrl: testJoinUrl,
+      directJoinUrl: testDirectUrl,
       code: ARENA_CONFIG.test.code,
       qrDataUrl: testQrDataUrl,
     };

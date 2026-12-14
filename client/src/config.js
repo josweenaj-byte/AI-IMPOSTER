@@ -1,4 +1,4 @@
-const rawEnvUrl = (typeof process !== 'undefined' && process.env && process.env.REACT_APP_SERVER_URL) || '';
+const rawEnvUrl = process.env.REACT_APP_SERVER_URL || '';
 
 function resolveServerUrl() {
   if (typeof window !== 'undefined') {
@@ -16,6 +16,9 @@ function resolveServerUrl() {
       }
     } catch {
       // ignore storage errors
+    }
+    if (!rawEnvUrl && window.location.hostname.endsWith('.vercel.app')) {
+      return 'https://ai-imposter-arena.onrender.com';
     }
   }
   return rawEnvUrl.replace(/\/+$/, '');
