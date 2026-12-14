@@ -273,6 +273,15 @@ export default function BigScreenPage({ arena = 'live' }) {
                     </h1>
                   </div>
                   <div className="flex items-center gap-gutter-sm shrink-0">
+                    {phase === 'REVEAL' && gameState.roundAutoRun && gameState.roundAutoNextAt && (
+                      <span className="font-mono text-label-sm px-gutter-md py-1 bg-light-primary text-light-on-primary border-2 border-ink rounded-full">
+                        {gameState.roundAutoFinishPhase === 'FINALE_PODIUM'
+                          ? 'PODIUM NEXT...'
+                          : gameState.roundAutoFinishPhase === 'LEADERBOARD'
+                          ? 'ROUND DONE • SCOREBOARD NEXT...'
+                          : 'NEXT QUESTION COMING UP...'}
+                      </span>
+                    )}
                     <span
                       className={`font-mono text-label-sm px-gutter-md py-1 border-2 border-ink rounded-full ${
                         phase === 'REVEAL'

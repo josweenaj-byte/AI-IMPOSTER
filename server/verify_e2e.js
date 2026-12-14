@@ -278,8 +278,46 @@ async function run() {
     assert.strictEqual(latestTestState.phase, 'FINALE_PODIUM', 'Test Finale Podium reached');
     assert(latestTestState.leaderboard[0].score > 0, 'SoloTester scored in Test Sandbox');
 
+    await emitAck(admin, 'admin:update_settings', {
+      arena: 'test',
+      settings: { autoAdvanceDelaySec: 2, fastAdvanceWhenAllAnswered: true },
+    });
+
+    console.log('9b. Verifying back-to-back auto-advancing Round 2 (admin approves round start only)...');
+    await emitAck(admin, 'admin:start_round', { round: 2, arena: 'test' });
+    await wait(150);
+    assert.strictEqual(latestTestState.phase, 'QUESTION', 'Round 2 Q1 started automatically');
+    assert.strictEqual(latestTestState.roundAutoRun, true, 'roundAutoRun enabled');
+    const r2q1Id = latestTestState.activeQuestion.id;
+
+    // Wait >800ms so fastAdvanceWhenAllAnswered triggers cleanly after SoloTester answers
+    await wait(900);
+    await emitAck(testPlayer, 'player:answer', { choice: latestAdminState.adminLiveStats.correctSlot });
+    await wait(700);
+    assert.strictEqual(latestTestState.phase, 'REVEAL', 'Auto-revealed when SoloTester answered');
+
+    // Wait ~2.2s for Q2 to launch automatically without Admin approval
+    await wait(2300);
+    assert.strictEqual(latestTestState.phase, 'QUESTION', 'Round 2 Q2 auto-launched back-to-back');
+    assert.notStrictEqual(latestTestState.activeQuestion.id, r2q1Id, 'Advanced to a new Round 2 question');
+
+    await wait(900);
+    await emitAck(testPlayer, 'player:answer', { choice: latestAdminState.adminLiveStats.correctSlot });
+    await wait(700);
+    assert.strictEqual(latestTestState.phase, 'REVEAL', 'Auto-revealed Q2');
+
+    await wait(2300);
+    assert.strictEqual(latestTestState.phase, 'LEADERBOARD', 'Round 2 ended cleanly at LEADERBOARD awaiting Admin R3 approval');
+    assert.strictEqual(latestTestState.roundAutoRun, false, 'roundAutoRun stopped at end of round');
+
+    // Restore default autoAdvanceDelaySec
+    await emitAck(admin, 'admin:update_settings', {
+      arena: 'test',
+      settings: { autoAdvanceDelaySec: 4 },
+    });
+
     await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'test' });
-    console.log('ALL E2E TESTS PASSED (health, auth, dual QR via /, unguessable routes, 30 live players, full test sandbox)!');
+    console.log('ALL E2E TESTS PASSED (health, auth, dual QR via /, unguessable routes, 30 live players, auto-run rounds, full test sandbox)!');
   } finally {
     for (const s of sockets) s.disconnect();
     serverProc.kill();

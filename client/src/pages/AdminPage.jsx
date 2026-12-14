@@ -33,6 +33,7 @@ export default function AdminPage() {
   const [netInfo, setNetInfo] = useState(null);
   const [tab, setTab] = useState('live'); // live | questions | settings
   const [selectedRound, setSelectedRound] = useState(1);
+  const [showManualDeck, setShowManualDeck] = useState(false);
   const [toast, setToast] = useState('');
 
   // Question Builder State
@@ -441,6 +442,10 @@ export default function AdminPage() {
   const roundQuestions = (questions || []).filter((q) => Number(q.round) === selectedRound);
   const completedSet = new Set(completedQuestionIds || []);
   const finalistCount = settings.finalistCount || 5;
+  const isRoundDone = (r) =>
+    (adminState.roundTotals?.[r] || 0) > 0 &&
+    (adminState.roundCompleted?.[r] || 0) >= (adminState.roundTotals?.[r] || 0);
+  const nextSuggestedRound = !isRoundDone(1) ? 1 : !isRoundDone(2) ? 2 : !isRoundDone(3) ? 3 : 4;
 
   const activePreviewUrl = activeQuestion
     ? activeQuestion.type === 'binary'
@@ -457,51 +462,49 @@ export default function AdminPage() {
         </div>
       )}
 
-      <main className="w-full max-w-[1280px] mx-auto px-gutter-xl flex flex-col gap-gutter-lg">
-        {/* Top Admin Header */}
-        <header className="flex flex-wrap items-center justify-between gap-gutter-md">
-          <div className="flex flex-wrap items-center gap-gutter-sm">
-            <div className="round-float glass-pixel-badge rounded-sm px-gutter-md py-gutter-xs inline-flex items-center justify-center gap-2">
-              <span className="font-pixel text-title-md pixel-title-glow whitespace-nowrap">
-                ADMIN CONSOLE
-              </span>
-              <span className="font-mono text-[11px] font-bold px-2 py-0.5 bg-[#0284c7] text-white border border-ink rounded-full">
+      <main className="w-full max-w-[1280px] mx-auto px-gutter-xl flex flex-col gap-gutter-md">
+        {/* Clean Single-Row Header */}
+        <header className="p-gutter-md bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <div className="glass-pixel-badge rounded-sm px-gutter-sm py-1 inline-flex items-center gap-2">
+              <span className="font-pixel text-body-md pixel-title-glow whitespace-nowrap">ADMIN CONSOLE</span>
+              <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#0284c7] text-white border border-ink rounded-full">
                 BEACHHACK&apos;27
               </span>
             </div>
-            <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full arcade-shadow-sm tabular-nums">
-              {adminState.connectedPlayers} / {adminState.totalPlayers} PLAYERS JOINED
-            </span>
             <span
-              className={`font-mono text-label-sm px-gutter-sm py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm inline-flex items-center gap-1.5 ${
-                connected ? 'bg-light-surface-bright text-success' : 'bg-light-error-container text-light-on-error-container'
+              className={`font-mono text-[11px] px-2.5 py-1 border border-ink rounded-full inline-flex items-center gap-1.5 ${
+                connected ? 'bg-light-surface-container text-success' : 'bg-light-error-container text-light-on-error-container'
               }`}
             >
               <span className={`w-2 h-2 rounded-full ${connected ? 'bg-success' : 'bg-light-error animate-pulse'}`} />
-              {connected ? 'SERVER ONLINE' : 'RECONNECTING...'}
+              {connected ? 'ONLINE' : 'RECONNECTING'}
             </span>
-            <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
-              PHASE: {phase}
+            <span className="font-mono text-[11px] px-2.5 py-1 bg-blue-tint text-light-primary border border-ink rounded-full tabular-nums">
+              {adminState.connectedPlayers}/{adminState.totalPlayers} PLAYERS
+            </span>
+            <span className="font-mono text-[11px] px-2.5 py-1 bg-pink-tint text-light-on-secondary-container border border-ink rounded-full">
+              {phase}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-gutter-sm">
+          <div className="flex flex-wrap items-center gap-gutter-xs">
             {/* Arena Room Switcher */}
-            <div className="inline-flex rounded-md bg-light-surface-bright border-2 border-ink p-1 arcade-shadow-sm gap-1">
+            <div className="inline-flex rounded-md bg-light-surface-container border-2 border-ink p-0.5 gap-0.5">
               {[
-                { id: 'live', label: 'Live Arena (30P)', icon: 'public' },
-                { id: 'test', label: 'Test Sandbox', icon: 'science' },
+                { id: 'live', label: 'Live (30P)', icon: 'public' },
+                { id: 'test', label: 'Test', icon: 'science' },
               ].map(({ id, label, icon }) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setArena(id)}
-                  className={`inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-sm font-mono text-label-sm transition ${
+                  className={`inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm font-mono text-[11px] transition ${
                     arena === id
                       ? id === 'test'
                         ? 'bg-pink-tint text-light-on-secondary-container border border-ink font-bold'
                         : 'bg-light-primary text-light-on-primary border border-ink font-bold'
-                      : 'text-light-on-surface hover:bg-blue-tint'
+                      : 'text-light-on-surface hover:bg-light-surface-bright'
                   }`}
                 >
                   <span className="material-symbols-outlined text-body-md" aria-hidden="true">
@@ -512,24 +515,25 @@ export default function AdminPage() {
               ))}
             </div>
 
-            {/* Console Tabs */}
-            <div className="inline-flex rounded-md bg-light-surface-bright border-2 border-ink p-1 arcade-shadow-sm gap-1">
+            {/* Clean Navigation Tabs */}
+            <div className="inline-flex rounded-md bg-light-surface-container border-2 border-ink p-0.5 gap-0.5">
               {[
-                { id: 'live', label: 'Live Control', icon: 'play_circle' },
-                { id: 'questions', label: 'Questions & Pics', icon: 'collections' },
+                { id: 'live', label: 'Control', icon: 'play_circle' },
+                { id: 'questions', label: 'Questions', icon: 'collections' },
+                { id: 'links', label: 'QR & Links', icon: 'qr_code_2' },
                 { id: 'settings', label: 'Settings', icon: 'tune' },
               ].map(({ id, label, icon }) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setTab(id)}
-                  className={`inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-sm font-body text-label-lg transition ${
+                  className={`inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm font-body text-label-sm font-bold transition ${
                     tab === id
                       ? 'bg-light-primary text-light-on-primary border border-ink'
                       : 'text-light-on-surface hover:bg-pink-tint'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                     {icon}
                   </span>
                   <span>{label}</span>
@@ -541,219 +545,247 @@ export default function AdminPage() {
               href={arena === 'test' ? ROUTES.BIG_SCREEN_TEST : ROUTES.BIG_SCREEN_LIVE}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:bg-pink-tint hover:-translate-y-0.5"
+              className="inline-flex items-center gap-1 px-gutter-sm py-1 bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md font-mono text-[11px] hover:bg-pink-tint transition"
             >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                 cast
               </span>
-              Open {arena === 'test' ? 'Test' : 'Live'} Screen
+              Screen
             </a>
-
-            <a
-              href={arena === 'test' ? ROUTES.JOIN_TEST : ROUTES.JOIN_LIVE}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                smartphone
-              </span>
-              {arena === 'test' ? 'Test Player' : 'Live Player'}
-            </a>
-
-            <button
-              type="button"
-              onClick={() => window.open(`${ROUTES.JOIN_TEST}?slot=test_${Date.now()}`, '_blank', 'noopener')}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                person_add
-              </span>
-              + Test Player
-            </button>
 
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-light-error-container text-light-on-error-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
+              className="inline-flex items-center gap-1 px-gutter-sm py-1 bg-light-error-container text-light-on-error-container border-2 border-ink rounded-md font-mono text-[11px] hover:opacity-90 transition"
             >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                 logout
               </span>
-              Sign Out
+              Out
             </button>
           </div>
         </header>
 
-        {/* Dual Arena Join QR & Access Codes Bar */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
-          {[
-            {
-              key: 'live',
-              title: '30-PARTICIPANT LIVE ARENA',
-              badge: arena === 'live' ? 'ACTIVE CONTROL' : 'LIVE ROOM',
-              info: netInfo?.live,
-              fallbackRoute: ROUTES.JOIN_LIVE,
-              screenRoute: ROUTES.BIG_SCREEN_LIVE,
-              code: ARENA_CODES.live,
-              cardBg: arena === 'live' ? 'bg-blue-tint' : 'bg-light-surface-bright',
-            },
-            {
-              key: 'test',
-              title: 'ISOLATED TEST SANDBOX',
-              badge: arena === 'test' ? 'ACTIVE CONTROL' : 'SAFE TEST ROOM',
-              info: netInfo?.test,
-              fallbackRoute: ROUTES.JOIN_TEST,
-              screenRoute: ROUTES.BIG_SCREEN_TEST,
-              code: ARENA_CODES.test,
-              cardBg: arena === 'test' ? 'bg-pink-tint' : 'bg-light-surface-bright',
-            },
-          ].map((card) => {
-            const joinUrl =
-              card.info?.joinUrl ||
-              (typeof window !== 'undefined' ? `${window.location.origin}${card.fallbackRoute}` : card.fallbackRoute);
-            return (
-              <div
-                key={card.key}
-                className={`p-gutter-md ${card.cardBg} border-2 border-ink rounded-lg arcade-shadow-sm flex items-center gap-gutter-md`}
-              >
-                {card.info?.qrDataUrl && (
-                  <img
-                    src={card.info.qrDataUrl}
-                    alt={`${card.title} QR`}
-                    className="w-24 h-24 rounded-md border-2 border-ink bg-light-surface-bright p-1 shrink-0"
-                  />
-                )}
-                <div className="min-w-0 flex-1 flex flex-col gap-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-pixel text-label-sm text-light-on-surface">{card.title}</span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-light-surface-bright border border-ink font-bold text-ink">
-                      CODE: {card.info?.code || card.code}
-                    </span>
-                  </div>
-                  <div className="font-mono text-label-sm text-light-on-surface-variant break-all">{joinUrl}</div>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <button
-                      type="button"
-                      onClick={() => setArena(card.key)}
-                      className="px-2 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-mono text-[11px] text-light-primary hover:bg-light-primary hover:text-light-on-primary transition"
-                    >
-                      {arena === card.key ? 'Controlling Now' : 'Switch Control Here'}
-                    </button>
-                    <a
-                      href={card.screenRoute}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-2 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-mono text-[11px] text-ink hover:underline"
-                    >
-                      Screen
-                    </a>
-                    {card.key === 'test' && (
-                      <button
-                        type="button"
-                        onClick={handleSyncLiveToTest}
-                        className="px-2 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-mono text-[11px] text-light-on-secondary-container hover:bg-light-primary hover:text-light-on-primary transition"
-                      >
-                        Sync Live Qs &rarr; Test
-                      </button>
+        {/* TAB 1: CLEAN CONTROL VIEW */}
+        {tab === 'live' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+            {/* Left 7 Cols: Simple Step-by-Step Round Approval & Active Monitor */}
+            <div className="lg:col-span-7 flex flex-col gap-gutter-md">
+              {/* Step-by-Step Round Approval Card */}
+              <section aria-labelledby="round-flow-heading">
+                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div>
+                      <h1 id="round-flow-heading" className="font-pixel text-body-md text-light-on-surface">
+                        ROUND APPROVAL &amp; GAME FLOW
+                      </h1>
+                      <p className="font-body text-body-md text-light-on-surface-variant mt-0.5">
+                        Approve each round to auto-run all its questions back-to-back.
+                      </p>
+                    </div>
+                    {adminState.roundAutoRun ? (
+                      <span className="font-mono text-[11px] px-gutter-sm py-1 bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full font-bold animate-pulse">
+                        AUTO-RUNNING R{currentRound}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[11px] px-gutter-sm py-1 bg-blue-tint text-light-primary border border-ink rounded-full">
+                        {arena === 'test' ? 'TEST SANDBOX' : 'LIVE ARENA'} READY
+                      </span>
                     )}
                   </div>
-                </div>
-              </div>
-            );
-          })}
-        </section>
 
-        {/* Round Stage Switcher & Quick Controls */}
-        <nav aria-label="Game round stages" className="flex flex-wrap items-center gap-gutter-sm">
-          {[1, 2, 3].map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => {
-                setTab('live');
-                setSelectedRound(r);
-              }}
-              className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
-                selectedRound === r && currentRound === r
-                  ? 'bg-light-primary text-light-on-primary'
-                  : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
-              }`}
-            >
-              ROUND {r} ({adminState.roundCompleted[r]}/{adminState.roundTotals[r]})
-            </button>
-          ))}
+                  {/* 4 Simple Round Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                    {[
+                      { r: 1, label: 'ROUND 1', desc: 'AI or Human (1 Pic)' },
+                      { r: 2, label: 'ROUND 2', desc: '2-Pic Showdown' },
+                      { r: 3, label: 'ROUND 3', desc: '4-Pic Challenge' },
+                      { r: 4, label: 'ROUND 4 FINALE', desc: `Top ${finalistCount} • 30s Blitz` },
+                    ].map(({ r, label, desc }) => {
+                      const doneCount = adminState.roundCompleted?.[r] || 0;
+                      const totalCount = adminState.roundTotals?.[r] || 0;
+                      const finished = totalCount > 0 && doneCount >= totalCount;
+                      const runningThis = adminState.roundAutoRun && Number(currentRound) === r && (phase === 'QUESTION' || phase === 'REVEAL');
+                      const isRecommended = !runningThis && !finished && nextSuggestedRound === r;
 
-          <button
-            type="button"
-            onClick={() => emitAdmin('admin:show_leaderboard', {}, 'Showing Leaderboard on Big Screen')}
-            className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
-              phase === 'LEADERBOARD'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
-            }`}
-          >
-            LIVE SCOREBOARD
-          </button>
+                      return (
+                        <div
+                          key={r}
+                          className={`p-gutter-md rounded-md border-2 border-ink flex flex-col justify-between gap-gutter-sm ${
+                            runningThis
+                              ? 'bg-pink-tint'
+                              : isRecommended
+                              ? 'bg-blue-tint'
+                              : 'bg-light-surface-container'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="font-pixel text-label-sm text-light-on-surface">{label}</div>
+                              <div className="font-body text-body-md text-light-on-surface-variant">{desc}</div>
+                            </div>
+                            <span
+                              className={`font-mono text-[11px] px-2 py-0.5 rounded-full border border-ink tabular-nums ${
+                                finished ? 'bg-light-surface-bright text-success font-bold' : 'bg-light-surface-bright text-ink'
+                              }`}
+                            >
+                              {doneCount}/{totalCount}
+                            </span>
+                          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              emitAdmin('admin:qualify_finalists', { count: finalistCount }, `Top ${finalistCount} Finalists locked!`);
-              setSelectedRound(4);
-            }}
-            className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
-              phase === 'QUALIFICATION'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
-            }`}
-          >
-            TOP {finalistCount} QUALIFIERS
-          </button>
+                          <div className="flex flex-wrap gap-gutter-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedRound(r);
+                                emitAdmin(
+                                  'admin:start_round',
+                                  { round: r },
+                                  `Round ${r} started — questions will auto-run back-to-back!`
+                                );
+                              }}
+                              disabled={totalCount === 0}
+                              className={`flex-1 px-gutter-sm py-1.5 rounded-sm border-2 border-ink font-body text-label-sm font-bold cursor-pointer transition disabled:opacity-50 ${
+                                runningThis
+                                  ? 'bg-light-surface-bright text-light-on-secondary-container'
+                                  : isRecommended
+                                  ? 'bg-light-primary text-light-on-primary hover:-translate-y-0.5'
+                                  : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
+                              }`}
+                            >
+                              {runningThis
+                                ? `Running R${r}...`
+                                : finished
+                                ? `Replay Round ${r}`
+                                : r === 1
+                                ? 'Start Round 1'
+                                : `Approve & Start R${r}`}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setTab('live');
-              setSelectedRound(4);
-            }}
-            className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
-              selectedRound === 4 || currentRound === 4
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
-            }`}
-          >
-            30s FINALE ({adminState.roundCompleted[4]}/{adminState.roundTotals[4]})
-          </button>
+                  {/* Finale Cutoff + Podium + Clean Stage Quick Actions */}
+                  <div className="pt-gutter-sm border-t-2 border-ink/15 flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <span className="font-mono text-[11px] text-light-on-surface-variant">FINALISTS:</span>
+                      {[4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() =>
+                            emitAdmin('admin:update_settings', { settings: { finalistCount: n } }, `Top ${n} selected`)
+                          }
+                          className={`px-2 py-1 rounded-sm border border-ink font-mono text-[11px] ${
+                            finalistCount === n
+                              ? 'bg-light-primary text-light-on-primary font-bold'
+                              : 'bg-light-surface-container text-ink'
+                          }`}
+                        >
+                          TOP {n}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          emitAdmin('admin:qualify_finalists', { count: finalistCount }, `Top ${finalistCount} Finalists locked!`);
+                          setSelectedRound(4);
+                        }}
+                        className="px-gutter-sm py-1 bg-blue-tint text-light-primary border-2 border-ink rounded-sm font-mono text-[11px] font-bold hover:bg-light-primary hover:text-light-on-primary transition"
+                      >
+                        LOCK FINALISTS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => emitAdmin('admin:show_podium', {}, 'Championship Podium displayed!')}
+                        className="px-gutter-sm py-1 bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-sm font-mono text-[11px] font-bold hover:bg-light-primary hover:text-light-on-primary transition"
+                      >
+                        SHOW PODIUM
+                      </button>
+                    </div>
 
-          <button
-            type="button"
-            onClick={() => emitAdmin('admin:show_podium', {}, 'Championship Podium displayed!')}
-            className="px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer hover:bg-light-primary hover:text-light-on-primary transition"
-          >
-            END SESSION (PODIUM!)
-          </button>
-        </nav>
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <button
+                        type="button"
+                        onClick={() => emitAdmin('admin:show_leaderboard', {}, 'Showing Leaderboard')}
+                        className="px-gutter-sm py-1 bg-light-surface-container border border-ink rounded-sm font-mono text-[11px] hover:bg-blue-tint"
+                      >
+                        LEADERBOARD
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => emitAdmin('admin:return_lobby', {}, 'Returned to Lobby')}
+                        className="px-gutter-sm py-1 bg-light-surface-container border border-ink rounded-sm font-mono text-[11px] hover:bg-pink-tint"
+                      >
+                        LOBBY
+                      </button>
+                    </div>
+                  </div>
 
-        {/* TAB 1: LIVE CONTROL */}
-        {tab === 'live' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
-            {/* Left 7 Cols */}
-            <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
-              {/* Live Question Control */}
+                  {/* Subtle Reset Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-xs pt-gutter-xs border-t border-ink/10">
+                    <div className="flex flex-wrap gap-gutter-xs">
+                      <button
+                        type="button"
+                        onClick={() => setShowManualDeck((v) => !v)}
+                        className="px-gutter-sm py-1 bg-light-surface-bright border border-ink rounded-sm font-mono text-[11px] text-light-on-surface-variant hover:bg-blue-tint"
+                      >
+                        {showManualDeck ? 'Hide Question Picker' : 'Manual Question Override'}
+                      </button>
+                      {adminState.roundAutoRun && (
+                        <button
+                          type="button"
+                          onClick={() => emitAdmin('admin:stop_auto_round', {}, 'Auto-run paused')}
+                          className="px-gutter-sm py-1 bg-light-error-container border border-ink rounded-sm font-mono text-[11px] text-light-on-error-container"
+                        >
+                          Pause Auto-Run
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex gap-gutter-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('Reset all scores and progress (keep player profiles)?')) {
+                            emitAdmin('admin:reset_game', { keepPlayers: true }, 'Scores reset (players kept)');
+                          }
+                        }}
+                        className="px-gutter-sm py-1 bg-light-surface-container border border-ink rounded-sm font-mono text-[11px] hover:bg-pink-tint"
+                      >
+                        RESET SCORES
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('Remove ALL players and reset the entire game?')) {
+                            emitAdmin('admin:reset_game', { keepPlayers: false }, 'Full arena reset');
+                          }
+                        }}
+                        className="px-gutter-sm py-1 bg-light-error-container border border-ink rounded-sm font-mono text-[11px] text-light-on-error-container"
+                      >
+                        FULL RESET
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              </section>
+
+              {/* Compact Active Question Monitor */}
               <section aria-labelledby="active-question-heading">
-                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm">
                   <div className="flex items-center justify-between gap-gutter-sm">
-                    <div>
-                      <h1 id="active-question-heading" className="font-pixel text-body-md text-light-on-surface">
-                        LIVE QUESTION CONTROL
-                      </h1>
-                      <p className="font-body text-body-md text-light-on-surface-variant mt-1">
-                        {activeQuestion ? activeQuestion.prompt : 'No Question Active — Launch one from Round Deck below.'}
+                    <div className="min-w-0">
+                      <h2 id="active-question-heading" className="font-pixel text-label-sm text-light-on-surface">
+                        LIVE QUESTION MONITOR
+                      </h2>
+                      <p className="font-body text-body-md text-light-on-surface-variant mt-0.5 truncate">
+                        {activeQuestion ? activeQuestion.prompt : 'Idle — approve a Round above to launch automatically.'}
                       </p>
                     </div>
                     <div className="flex items-center gap-gutter-sm shrink-0">
-                      <span className="font-mono text-label-sm px-gutter-sm py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full tabular-nums">
+                      <span className="font-mono text-[11px] px-2 py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full tabular-nums">
                         R{currentRound} • {phase}
                       </span>
                       {phase === 'QUESTION' && (
@@ -761,20 +793,20 @@ export default function AdminPage() {
                           remainingSec={remainingSec}
                           totalSec={adminState.questionDurationSec}
                           timerExpired={adminState.timerExpired}
-                          size={68}
+                          size={56}
                         />
                       )}
                     </div>
                   </div>
 
                   {activeQuestion && (phase === 'QUESTION' || phase === 'REVEAL') && (
-                    <div className="grid grid-cols-12 gap-gutter-md items-center">
-                      <div className="col-span-12 sm:col-span-5 rounded-md border-2 border-ink overflow-hidden bg-light-surface-container">
+                    <div className="grid grid-cols-12 gap-gutter-md items-center pt-gutter-xs">
+                      <div className="col-span-12 sm:col-span-4 rounded-md border-2 border-ink overflow-hidden bg-light-surface-container">
                         {activeQuestion.type === 'binary' && activePreviewUrl ? (
                           <img
                             src={assetUrl(activePreviewUrl)}
                             alt="Current mystery artwork"
-                            className="w-full aspect-square object-cover"
+                            className="w-full h-36 object-cover"
                           />
                         ) : (
                           <div className="grid grid-cols-2 gap-1 p-1">
@@ -783,13 +815,13 @@ export default function AdminPage() {
                                 <img
                                   src={assetUrl(opt.url)}
                                   alt={`Option ${opt.slot}`}
-                                  className={`w-full aspect-square object-cover rounded-sm border ${
+                                  className={`w-full h-16 object-cover rounded-sm border ${
                                     opt.slot === adminLiveStats?.correctSlot
                                       ? 'border-light-error ring-2 ring-light-secondary-container'
                                       : 'border-ink'
                                   }`}
                                 />
-                                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-pixel text-[9px] text-ink">
+                                <span className="absolute top-0.5 left-0.5 px-1 rounded-sm bg-light-surface-bright border border-ink font-pixel text-[8px] text-ink">
                                   {opt.slot}
                                 </span>
                               </div>
@@ -798,24 +830,20 @@ export default function AdminPage() {
                         )}
                       </div>
 
-                      <div className="col-span-12 sm:col-span-7 flex flex-col gap-gutter-sm">
-                        <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm">
-                          <span className="font-mono text-label-sm text-light-on-secondary-container">
-                            ADMIN ANSWER KEY
+                      <div className="col-span-12 sm:col-span-8 flex flex-col gap-gutter-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 p-gutter-xs bg-pink-tint border border-ink rounded-sm">
+                          <span className="font-mono text-[11px] text-light-on-secondary-container">
+                            ANSWER KEY:{' '}
+                            <strong className="font-pixel text-[11px]">
+                              {adminLiveStats?.correctSlot === 'AI'
+                                ? 'AI IMPOSTER'
+                                : adminLiveStats?.correctSlot === 'HUMAN'
+                                ? 'HUMAN ART'
+                                : `IMAGE ${adminLiveStats?.correctSlot}`}
+                            </strong>
                           </span>
-                          <span className="font-pixel text-label-sm text-light-on-secondary-container">
-                            {adminLiveStats?.correctSlot === 'AI'
-                              ? 'AI IMPOSTER'
-                              : adminLiveStats?.correctSlot === 'HUMAN'
-                              ? 'HUMAN ART'
-                              : `IMAGE ${adminLiveStats?.correctSlot}`}
-                          </span>
-                        </div>
-
-                        <div className="p-gutter-sm bg-light-surface-container border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm">
-                          <span className="font-body text-body-md text-light-on-surface">Locked Answers</span>
-                          <span className="font-mono text-label-sm text-light-primary tabular-nums font-bold">
-                            {adminState.answeredCount} / {adminState.eligibleCount}
+                          <span className="font-mono text-[11px] text-light-primary font-bold tabular-nums">
+                            {adminState.answeredCount} / {adminState.eligibleCount} LOCKED
                           </span>
                         </div>
 
@@ -823,259 +851,116 @@ export default function AdminPage() {
                           {activeQuestion.options.map((opt) => (
                             <div
                               key={opt.slot}
-                              className={`p-gutter-xs rounded-sm border text-center font-mono text-[11px] ${
+                              className={`p-1.5 rounded-sm border text-center font-mono text-[11px] ${
                                 opt.slot === adminLiveStats?.correctSlot
                                   ? 'border-success bg-blue-tint text-success font-bold'
-                                  : 'border-ink bg-light-surface-bright text-light-on-surface'
+                                  : 'border-ink bg-light-surface-container text-light-on-surface'
                               }`}
                             >
-                              <div>{opt.slot}</div>
-                              <div>{adminLiveStats?.voteCounts?.[opt.slot] || 0} votes</div>
+                              {opt.slot}: {adminLiveStats?.voteCounts?.[opt.slot] || 0}
                             </div>
                           ))}
                         </div>
+
+                        {phase === 'QUESTION' && (
+                          <div className="flex flex-wrap gap-gutter-xs pt-1">
+                            <button
+                              type="button"
+                              onClick={() => emitAdmin('admin:reveal', {}, 'Answer revealed & scores updated!')}
+                              className="px-gutter-sm py-1 bg-light-primary text-light-on-primary border border-ink rounded-sm font-mono text-[11px] font-bold"
+                            >
+                              Reveal Early
+                            </button>
+                            {!adminState.timerExpired && (
+                              <button
+                                type="button"
+                                onClick={() => emitAdmin('admin:force_expire_timer', {}, 'Timer locked')}
+                                className="px-gutter-sm py-1 bg-pink-tint text-light-on-secondary-container border border-ink rounded-sm font-mono text-[11px]"
+                              >
+                                Lock Timer
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
-
-                  {/* Primary Stage Action Bar */}
-                  <div className="flex flex-wrap gap-gutter-sm pt-gutter-xs">
-                    {phase === 'QUESTION' && !adminState.timerExpired && (
-                      <button
-                        type="button"
-                        onClick={() => emitAdmin('admin:force_expire_timer', {}, 'Timer locked')}
-                        className="px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
-                      >
-                        Lock Timer Early
-                      </button>
-                    )}
-
-                    {phase === 'QUESTION' && (
-                      <button
-                        type="button"
-                        onClick={() => emitAdmin('admin:reveal', {}, 'Answer revealed & scores updated!')}
-                        className="px-gutter-md py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
-                      >
-                        Reveal Answer &amp; Score
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        emitAdmin(
-                          'admin:next_question',
-                          { round: selectedRound },
-                          `Launched next Round ${selectedRound} question!`
-                        )
-                      }
-                      className="px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:bg-pink-tint hover:-translate-y-0.5 transition-transform"
-                    >
-                      Next Question →
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => emitAdmin('admin:show_leaderboard', {}, 'Showing leaderboard on Big Screen')}
-                      className="px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
-                    >
-                      Show Leaderboard
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => emitAdmin('admin:return_lobby', {}, 'Returned to Lobby')}
-                      className="px-gutter-md py-gutter-sm bg-light-surface-container text-light-on-surface border-2 border-ink rounded-md font-mono text-label-sm cursor-pointer hover:bg-pink-tint"
-                    >
-                      LOBBY
-                    </button>
-                  </div>
                 </article>
               </section>
 
-              {/* Round Deck */}
-              <section aria-labelledby="round-deck-heading">
-                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                    <h2 id="round-deck-heading" className="font-pixel text-body-md text-light-on-surface">
-                      ROUND DECK
-                    </h2>
-                    <div className="flex gap-gutter-xs">
-                      {[1, 2, 3, 4].map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setSelectedRound(r)}
-                          className={`px-gutter-sm py-1 rounded-sm font-mono text-label-sm font-bold border-2 border-ink transition ${
-                            selectedRound === r
-                              ? 'bg-light-primary text-light-on-primary'
-                              : 'bg-light-surface-container text-light-on-surface hover:bg-pink-tint'
-                          }`}
-                        >
-                          R{r} ({adminState.roundCompleted[r]}/{adminState.roundTotals[r]})
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm bg-blue-tint border-2 border-ink rounded-md">
-                    <span className="font-body text-body-md text-light-primary font-medium">
-                      {selectedRound === 1 && 'Round 1: 1 Picture — AI Imposter or Human Art'}
-                      {selectedRound === 2 && 'Round 2: 2 Pictures — Spot the AI Imposter (Slots auto-shuffled)'}
-                      {selectedRound === 3 && 'Round 3: 4 Pictures — Spot the AI Imposter (Slots auto-shuffled)'}
-                      {selectedRound === 4 && 'Round 4 (FINALE): Top Finalists only — Under 30 Seconds!'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        emitAdmin(
-                          'admin:next_question',
-                          { round: selectedRound },
-                          `Launched next Round ${selectedRound} question!`
-                        )
-                      }
-                      className="px-gutter-md py-gutter-xs bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg shrink-0"
-                    >
-                      Launch Next R{selectedRound} Q
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col gap-gutter-xs max-h-64 overflow-y-auto pr-1">
-                    {roundQuestions.length === 0 ? (
-                      <div className="font-mono text-label-sm text-light-on-surface-variant py-4 text-center">
-                        NO QUESTIONS IN ROUND {selectedRound}. ADD IN QUESTIONS &amp; PICS TAB.
-                      </div>
-                    ) : (
-                      roundQuestions.map((q, idx) => {
-                        const done = completedSet.has(q.id);
-                        const isCurrent = activeQuestion?.id === q.id;
-                        return (
-                          <div
-                            key={q.id}
-                            className={`flex items-center justify-between gap-gutter-sm rounded-md border-2 px-gutter-md py-gutter-xs ${
-                              isCurrent
-                                ? 'border-light-primary bg-blue-tint'
-                                : 'border-ink bg-light-surface-bright'
+              {/* Optional Collapsible Manual Question Override Deck */}
+              {showManualDeck && (
+                <section aria-labelledby="round-deck-heading">
+                  <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                      <h2 id="round-deck-heading" className="font-pixel text-label-sm text-light-on-surface">
+                        MANUAL QUESTION PICKER
+                      </h2>
+                      <div className="flex gap-gutter-xs">
+                        {[1, 2, 3, 4].map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setSelectedRound(r)}
+                            className={`px-2 py-0.5 rounded-sm font-mono text-[11px] font-bold border border-ink ${
+                              selectedRound === r
+                                ? 'bg-light-primary text-light-on-primary'
+                                : 'bg-light-surface-container text-light-on-surface'
                             }`}
                           >
-                            <div className="flex items-center gap-gutter-xs min-w-0">
-                              <span className="font-mono text-label-sm text-light-on-surface-variant">
-                                #{idx + 1}
-                              </span>
-                              <span className="font-body font-semibold text-body-md text-light-on-surface truncate">
-                                {q.title}
-                              </span>
-                              {done && (
-                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-pink-tint text-success border border-ink">
-                                  PLAYED
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                emitAdmin('admin:start_question', { questionId: q.id }, `Started ${q.title}`)
-                              }
-                              className="px-gutter-sm py-1 rounded-sm bg-pink-tint hover:bg-light-primary hover:text-light-on-primary border border-ink font-mono text-label-sm font-bold text-light-on-secondary-container transition shrink-0"
-                            >
-                              {done ? 'REPLAY' : 'LAUNCH'}
-                            </button>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </article>
-              </section>
-
-              {/* Finale Qualification & Reset */}
-              <section aria-labelledby="finale-milestones-heading">
-                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                    <h2 id="finale-milestones-heading" className="font-pixel text-body-md text-light-on-surface">
-                      FINALE QUALIFICATION &amp; PODIUM
-                    </h2>
-                    <div className="flex items-center gap-gutter-xs font-mono text-label-sm">
-                      <span className="text-light-on-surface-variant">CUTOFF:</span>
-                      {[4, 5].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() =>
-                            emitAdmin(
-                              'admin:update_settings',
-                              { settings: { finalistCount: n } },
-                              `Cutoff set to Top ${n}`
-                            )
-                          }
-                          className={`px-gutter-sm py-1 rounded-sm border-2 border-ink ${
-                            finalistCount === n
-                              ? 'bg-light-primary text-light-on-primary font-bold'
-                              : 'bg-light-surface-container text-light-on-surface'
-                          }`}
-                        >
-                          TOP {n}
-                        </button>
-                      ))}
+                            R{r} ({adminState.roundCompleted[r]}/{adminState.roundTotals[r]})
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap gap-gutter-sm">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        emitAdmin(
-                          'admin:qualify_finalists',
-                          { count: finalistCount },
-                          `Top ${finalistCount} Finalists qualified!`
-                        );
-                        setSelectedRound(4);
-                      }}
-                      className="px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
-                    >
-                      1. Lock &amp; Show Top {finalistCount} Finalists
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        emitAdmin('admin:show_podium', {}, '1st & 2nd Place Podium Displayed!')
-                      }
-                      className="px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
-                    >
-                      2. Declare 1st &amp; 2nd Place Winners
-                    </button>
-                  </div>
-
-                  <div className="pt-gutter-sm border-t-2 border-ink/20 flex flex-wrap gap-gutter-sm">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm('Reset all scores and progress (keep player profiles)?')) {
-                          emitAdmin('admin:reset_game', { keepPlayers: true }, 'Scores reset (players kept)');
-                        }
-                      }}
-                      className="px-gutter-md py-gutter-xs bg-light-surface-container border-2 border-ink rounded-sm font-mono text-label-sm text-light-on-surface hover:bg-pink-tint"
-                    >
-                      RESET SCORES
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm('Remove ALL players and reset the entire game?')) {
-                          emitAdmin('admin:reset_game', { keepPlayers: false }, 'Full arena reset');
-                        }
-                      }}
-                      className="px-gutter-md py-gutter-xs bg-light-error-container border-2 border-ink rounded-sm font-mono text-label-sm text-light-on-error-container hover:opacity-90"
-                    >
-                      FULL RESET (CLEAR PLAYERS)
-                    </button>
-                  </div>
-                </article>
-              </section>
+                    <div className="flex flex-col gap-gutter-xs max-h-56 overflow-y-auto pr-1">
+                      {roundQuestions.length === 0 ? (
+                        <div className="font-mono text-label-sm text-light-on-surface-variant py-3 text-center">
+                          NO QUESTIONS IN ROUND {selectedRound}.
+                        </div>
+                      ) : (
+                        roundQuestions.map((q, idx) => {
+                          const done = completedSet.has(q.id);
+                          const isCurrent = activeQuestion?.id === q.id;
+                          return (
+                            <div
+                              key={q.id}
+                              className={`flex items-center justify-between gap-gutter-sm rounded-md border border-ink px-gutter-sm py-1.5 ${
+                                isCurrent ? 'bg-blue-tint' : 'bg-light-surface-container'
+                              }`}
+                            >
+                              <div className="flex items-center gap-gutter-xs min-w-0">
+                                <span className="font-mono text-[11px] text-light-on-surface-variant">#{idx + 1}</span>
+                                <span className="font-body font-semibold text-body-md text-light-on-surface truncate">
+                                  {q.title}
+                                </span>
+                                {done && (
+                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-pink-tint text-success border border-ink">
+                                    PLAYED
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  emitAdmin('admin:start_question', { questionId: q.id }, `Started ${q.title}`)
+                                }
+                                className="px-gutter-sm py-0.5 rounded-sm bg-light-surface-bright hover:bg-light-primary hover:text-light-on-primary border border-ink font-mono text-[11px] font-bold transition shrink-0"
+                              >
+                                {done ? 'REPLAY' : 'LAUNCH'}
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </article>
+                </section>
+              )}
             </div>
 
-            {/* Right 5 Cols: Live Leaderboard */}
+            {/* Right 5 Cols: Clean Live Leaderboard */}
             <aside className="lg:col-span-5" aria-labelledby="leaderboard-heading">
               <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm max-h-[82vh]">
                 <div className="flex items-center justify-between gap-gutter-sm">
@@ -1083,11 +968,11 @@ export default function AdminPage() {
                     <h2 id="leaderboard-heading" className="font-pixel text-body-md text-light-on-surface">
                       LIVE LEADERBOARD
                     </h2>
-                    <p className="font-mono text-label-sm text-light-on-surface-variant mt-0.5">
-                      UPDATES AFTER EVERY QUESTION
+                    <p className="font-mono text-[11px] text-light-on-surface-variant mt-0.5">
+                      {arena === 'test' ? 'TEST SANDBOX ROSTER' : 'LIVE PARTICIPANTS ROSTER'}
                     </p>
                   </div>
-                  <span className="font-mono text-label-sm px-gutter-sm py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full">
+                  <span className="font-mono text-[11px] px-gutter-sm py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full">
                     TOP {finalistCount} ADVANCE
                   </span>
                 </div>
@@ -1105,20 +990,140 @@ export default function AdminPage() {
                     }
                   />
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedRound(4);
-                    emitAdmin('admin:next_question', { round: 4 }, 'Launched 30s Finale!');
-                  }}
-                  className="w-full mt-gutter-xs px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:bg-light-primary hover:text-light-on-primary transition"
-                >
-                  Launch 30s Finale for Top {finalistCount}
-                </button>
               </article>
             </aside>
           </div>
+        )}
+
+        {/* TAB 2: QR CODES & LINKS (Clean Dedicated View) */}
+        {tab === 'links' && (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+            {[
+              {
+                key: 'live',
+                title: '30-PARTICIPANT LIVE ARENA',
+                subtitle: 'Share this QR or code with event participants.',
+                info: netInfo?.live,
+                fallbackRoute: ROUTES.JOIN_LIVE,
+                screenRoute: ROUTES.BIG_SCREEN_LIVE,
+                code: ARENA_CODES.live,
+                cardBg: 'bg-light-surface-bright',
+                pillBg: 'bg-blue-tint text-light-primary',
+              },
+              {
+                key: 'test',
+                title: 'ISOLATED TEST SANDBOX',
+                subtitle: 'Safe solo test room — completely separate from live players.',
+                info: netInfo?.test,
+                fallbackRoute: ROUTES.JOIN_TEST,
+                screenRoute: ROUTES.BIG_SCREEN_TEST,
+                code: ARENA_CODES.test,
+                cardBg: 'bg-light-surface-bright',
+                pillBg: 'bg-pink-tint text-light-on-secondary-container',
+              },
+            ].map((card) => {
+              const gateJoinUrl =
+                card.info?.joinUrl ||
+                (typeof window !== 'undefined'
+                  ? `${window.location.origin}/?code=${card.code}`
+                  : `/?code=${card.code}`);
+              const directUrl =
+                card.info?.directJoinUrl ||
+                (typeof window !== 'undefined'
+                  ? `${window.location.origin}${card.fallbackRoute}`
+                  : card.fallbackRoute);
+
+              return (
+                <article
+                  key={card.key}
+                  className={`p-gutter-xl ${card.cardBg} border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-pixel text-body-md text-light-on-surface">{card.title}</h2>
+                      <p className="font-body text-body-md text-light-on-surface-variant">{card.subtitle}</p>
+                    </div>
+                    <span className={`font-pixel text-label-sm px-gutter-sm py-1 rounded-sm border-2 border-ink ${card.pillBg}`}>
+                      CODE: {card.info?.code || card.code}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-gutter-md p-gutter-md bg-light-surface-container border-2 border-ink rounded-md">
+                    {card.info?.qrDataUrl ? (
+                      <img
+                        src={card.info.qrDataUrl}
+                        alt={`${card.title} QR`}
+                        className="w-36 h-36 rounded-md border-2 border-ink bg-light-surface-bright p-1 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-36 h-36 rounded-md border-2 border-ink bg-light-surface-bright flex items-center justify-center font-mono text-label-sm text-light-on-surface-variant shrink-0">
+                        LOADING QR...
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 flex flex-col gap-2">
+                      <div>
+                        <div className="font-mono text-[11px] text-light-on-surface-variant uppercase">QR Gate URL</div>
+                        <div className="font-mono text-label-sm font-bold text-ink break-all">{gateJoinUrl}</div>
+                      </div>
+                      <div>
+                        <div className="font-mono text-[11px] text-light-on-surface-variant uppercase">Direct Room URL</div>
+                        <div className="font-mono text-[11px] text-light-primary break-all">{directUrl}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArena(card.key);
+                        setTab('live');
+                      }}
+                      className="px-gutter-md py-gutter-xs rounded-md bg-light-primary text-light-on-primary border-2 border-ink font-body text-label-sm font-bold"
+                    >
+                      {arena === card.key ? 'Controlling This Room' : `Control ${card.key === 'test' ? 'Test' : 'Live'} Room`}
+                    </button>
+                    <a
+                      href={card.screenRoute}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-gutter-md py-gutter-xs rounded-md bg-light-surface-container border-2 border-ink font-body text-label-sm font-bold text-ink hover:bg-blue-tint"
+                    >
+                      Open Big Screen
+                    </a>
+                    <a
+                      href={card.fallbackRoute}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-gutter-md py-gutter-xs rounded-md bg-light-surface-container border-2 border-ink font-body text-label-sm font-bold text-ink hover:bg-pink-tint"
+                    >
+                      Open Player View
+                    </a>
+                    {card.key === 'test' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            window.open(`${ROUTES.JOIN_TEST}?slot=test_${Date.now()}`, '_blank', 'noopener')
+                          }
+                          className="px-gutter-md py-gutter-xs rounded-md bg-pink-tint text-light-on-secondary-container border-2 border-ink font-body text-label-sm font-bold"
+                        >
+                          + Test Player Tab
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSyncLiveToTest}
+                          className="px-gutter-md py-gutter-xs rounded-md bg-blue-tint text-light-primary border-2 border-ink font-body text-label-sm font-bold"
+                        >
+                          Sync Live Qs &rarr; Test
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </section>
         )}
 
         {/* TAB 2: QUESTIONS & PICTURE UPLOADER */}
@@ -1489,6 +1494,52 @@ export default function AdminPage() {
                     )
                   }
                   className="w-5 h-5 accent-light-primary border-2 border-ink rounded"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-gutter-md p-gutter-md bg-light-surface-container border-2 border-ink rounded-md">
+                <div>
+                  <div className="font-body font-bold text-body-lg text-light-on-surface">
+                    Fast-Forward When All Players Answer
+                  </div>
+                  <div className="font-body text-body-md text-light-on-surface-variant">
+                    During auto-run rounds, reveal right away once every connected player has locked in.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.fastAdvanceWhenAllAnswered)}
+                  onChange={(e) =>
+                    emitAdmin(
+                      'admin:update_settings',
+                      { settings: { fastAdvanceWhenAllAnswered: e.target.checked } },
+                      'Updated!'
+                    )
+                  }
+                  className="w-5 h-5 accent-light-primary border-2 border-ink rounded"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-gutter-md p-gutter-md bg-light-surface-container border-2 border-ink rounded-md">
+                <div>
+                  <div className="font-body font-bold text-body-lg text-light-on-surface">
+                    Auto-Advance Delay (Seconds on Reveal)
+                  </div>
+                  <div className="font-body text-body-md text-light-on-surface-variant">
+                    How long players see the answer before the next question in the round starts.
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  min={2}
+                  max={15}
+                  value={settings.autoAdvanceDelaySec ?? 4}
+                  onChange={(e) =>
+                    emitAdmin('admin:update_settings', {
+                      settings: { autoAdvanceDelaySec: Number(e.target.value) },
+                    })
+                  }
+                  className="w-20 rounded-sm bg-light-surface-bright border-2 border-ink px-gutter-sm py-1.5 font-mono text-body-md text-light-on-surface text-center"
                 />
               </div>
 

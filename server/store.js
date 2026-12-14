@@ -51,7 +51,9 @@ const DEFAULT_SETTINGS = {
   },
   finaleResetScores: false, // false = cumulative score, true = fresh Finale score for top finalists
   mirrorImagesToPlayers: false, // false = questions/images on Big Screen only; true = also show thumbnails on player phones
-  autoRevealOnTimeout: false,
+  autoRevealOnTimeout: true,
+  autoAdvanceDelaySec: 4,
+  fastAdvanceWhenAllAnswered: true,
 };
 
 function createDefaultState() {
@@ -65,6 +67,9 @@ function createDefaultState() {
     questionEndsAt: null,
     questionDurationSec: 25,
     timerExpired: false,
+    roundAutoRun: false,
+    roundAutoNextAt: null,
+    roundAutoFinishPhase: null,
     completedQuestionIds: [],
     players: {}, // playerId -> profile
     answers: {}, // questionId -> { [playerId]: { choice, answeredAt, responseTimeMs, isCorrect, pointsAwarded } }
@@ -357,7 +362,7 @@ class GameStore {
   }
 
   // --- Live Game Flow ---
-  startQuestion(questionId) {
+  startQuestion(questionId, { keepAutoRun = false } = {}) {
     const q = this.questions.find((item) => item.id === questionId);
     if (!q) throw new Error('Question not found');
 
@@ -365,6 +370,11 @@ class GameStore {
     this.state.activeQuestionId = q.id;
     this.state.phase = 'QUESTION';
     this.state.timerExpired = false;
+    if (!keepAutoRun) {
+      this.state.roundAutoRun = false;
+    }
+    this.state.roundAutoNextAt = null;
+    this.state.roundAutoFinishPhase = null;
 
     const duration = Number(this.state.settings.roundTimers[q.round]) || 30;
     const now = Date.now();
@@ -406,14 +416,55 @@ class GameStore {
     return q;
   }
 
-  startNextQuestion(targetRound = null) {
+  startNextQuestion(targetRound = null, { keepAutoRun = false } = {}) {
     const round = targetRound ? Number(targetRound) : this.state.currentRound;
     const roundQs = this.getRoundQuestions(round);
     const next = roundQs.find((q) => !this.state.completedQuestionIds.includes(q.id));
     if (!next) {
       throw new Error(`All questions in Round ${round} have been completed!`);
     }
-    return this.startQuestion(next.id);
+    return this.startQuestion(next.id, { keepAutoRun });
+  }
+
+  startRound(targetRound) {
+    const round = Number(targetRound);
+    if (![1, 2, 3, 4].includes(round)) throw new Error('Invalid round');
+    const roundQs = this.getRoundQuestions(round);
+    if (roundQs.length === 0) {
+      throw new Error(`No questions in Round ${round}. Add questions first.`);
+    }
+
+    // If every question in this round was already played, reset completion for this round so host can re-run it
+    const roundIds = new Set(roundQs.map((q) => q.id));
+    const nextUnplayed = roundQs.find((q) => !this.state.completedQuestionIds.includes(q.id));
+    if (!nextUnplayed) {
+      this.state.completedQuestionIds = this.state.completedQuestionIds.filter((id) => !roundIds.has(id));
+      this.state.scoredQuestionIds = this.state.scoredQuestionIds.filter((id) => !roundIds.has(id));
+      for (const id of roundIds) {
+        delete this.state.answers[id];
+      }
+    }
+
+    this.state.roundAutoRun = true;
+    return this.startNextQuestion(round, { keepAutoRun: true });
+  }
+
+  stopAutoRun() {
+    this.state.roundAutoRun = false;
+    this.state.roundAutoNextAt = null;
+    this.state.roundAutoFinishPhase = null;
+    this.saveState();
+  }
+
+  areAllConnectedEligibleAnswered() {
+    if (this.state.phase !== 'QUESTION' || !this.state.activeQuestionId) return false;
+    const qId = this.state.activeQuestionId;
+    const qAnswers = this.state.answers[qId] || {};
+    const eligibleConnected = Object.values(this.state.players).filter(
+      (p) => p.connected && (this.state.currentRound !== 4 || p.qualifiedForFinale)
+    );
+    if (eligibleConnected.length === 0) return false;
+    return eligibleConnected.every((p) => Boolean(qAnswers[p.id]));
   }
 
   submitAnswer(playerId, choice) {
@@ -480,6 +531,22 @@ class GameStore {
       this.state.completedQuestionIds.push(qId);
     }
 
+    if (this.state.roundAutoRun) {
+      const delayMs = Math.max(1500, (Number(this.state.settings.autoAdvanceDelaySec) || 4) * 1000);
+      const remainingInRound = this.getRoundQuestions(q.round).some(
+        (item) => !this.state.completedQuestionIds.includes(item.id)
+      );
+      this.state.roundAutoNextAt = Date.now() + delayMs;
+      this.state.roundAutoFinishPhase = remainingInRound
+        ? null
+        : Number(q.round) === 4
+        ? 'FINALE_PODIUM'
+        : 'LEADERBOARD';
+    } else {
+      this.state.roundAutoNextAt = null;
+      this.state.roundAutoFinishPhase = null;
+    }
+
     // Apply scores once per question reveal
     if (!this.state.scoredQuestionIds.includes(qId)) {
       this.state.scoredQuestionIds.push(qId);
@@ -531,6 +598,9 @@ class GameStore {
 
   showLeaderboard() {
     this.state.phase = 'LEADERBOARD';
+    this.state.roundAutoRun = false;
+    this.state.roundAutoNextAt = null;
+    this.state.roundAutoFinishPhase = null;
     this.saveState();
   }
 
@@ -557,6 +627,9 @@ class GameStore {
 
     this.state.phase = 'QUALIFICATION';
     this.state.currentRound = 3;
+    this.state.roundAutoRun = false;
+    this.state.roundAutoNextAt = null;
+    this.state.roundAutoFinishPhase = null;
     this.saveState();
   }
 
@@ -570,6 +643,9 @@ class GameStore {
   showFinalePodium() {
     this.state.currentRound = 4;
     this.state.phase = 'FINALE_PODIUM';
+    this.state.roundAutoRun = false;
+    this.state.roundAutoNextAt = null;
+    this.state.roundAutoFinishPhase = null;
     this.saveState();
   }
 
@@ -579,6 +655,9 @@ class GameStore {
     this.state.activeOptions = [];
     this.state.activeCorrectSlot = null;
     this.state.timerExpired = false;
+    this.state.roundAutoRun = false;
+    this.state.roundAutoNextAt = null;
+    this.state.roundAutoFinishPhase = null;
     this.saveState();
   }
 
@@ -611,6 +690,12 @@ class GameStore {
     if (partial.finaleResetScores !== undefined) s.finaleResetScores = Boolean(partial.finaleResetScores);
     if (partial.mirrorImagesToPlayers !== undefined) s.mirrorImagesToPlayers = Boolean(partial.mirrorImagesToPlayers);
     if (partial.autoRevealOnTimeout !== undefined) s.autoRevealOnTimeout = Boolean(partial.autoRevealOnTimeout);
+    if (partial.autoAdvanceDelaySec !== undefined) {
+      s.autoAdvanceDelaySec = Math.max(2, Math.min(15, Number(partial.autoAdvanceDelaySec) || 4));
+    }
+    if (partial.fastAdvanceWhenAllAnswered !== undefined) {
+      s.fastAdvanceWhenAllAnswered = Boolean(partial.fastAdvanceWhenAllAnswered);
+    }
     if (partial.roundTimers) {
       for (const [r, val] of Object.entries(partial.roundTimers)) {
         const sec = Math.max(5, Math.min(120, Number(val) || 30));
@@ -683,6 +768,9 @@ class GameStore {
       questionEndsAt: this.state.questionEndsAt,
       questionDurationSec: this.state.questionDurationSec,
       timerExpired: this.state.timerExpired,
+      roundAutoRun: Boolean(this.state.roundAutoRun),
+      roundAutoNextAt: this.state.roundAutoNextAt,
+      roundAutoFinishPhase: this.state.roundAutoFinishPhase,
       eligibleCount,
       answeredCount: voteStats.total,
       voteCounts: isReveal ? voteStats.counts : null,

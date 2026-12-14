@@ -809,6 +809,16 @@ export default function ParticipantPage({ arena = 'live' }) {
                 )}
               </div>
 
+              {gameState?.roundAutoRun && gameState?.roundAutoNextAt && (
+                <div className="w-full px-gutter-md py-gutter-xs bg-blue-tint border-2 border-ink rounded-md font-mono text-label-sm text-light-primary">
+                  {gameState.roundAutoFinishPhase === 'FINALE_PODIUM'
+                    ? 'FINALE COMPLETE — LOADING PODIUM...'
+                    : gameState.roundAutoFinishPhase === 'LEADERBOARD'
+                    ? `ROUND ${qRound} COMPLETE — LOADING SCOREBOARD...`
+                    : 'NEXT QUESTION STARTING AUTOMATICALLY...'}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-gutter-sm w-full">
                 <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md">
                   <div className="font-mono text-label-sm text-light-on-surface-variant">STANDING</div>

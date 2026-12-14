@@ -286,22 +286,42 @@ function broadcastAll(arena = 'live') {
   }
 }
 
-// Timer watcher for active questions across both arenas
+// Timer watcher for active questions & auto-advancing rounds across both arenas
 setInterval(() => {
+  const now = Date.now();
   for (const arena of ['live', 'test']) {
     const arenaStore = getStore(arena);
-    if (
-      arenaStore.state.phase === 'QUESTION' &&
-      !arenaStore.state.timerExpired &&
-      arenaStore.state.questionEndsAt
-    ) {
-      if (Date.now() >= arenaStore.state.questionEndsAt) {
+    const { phase, timerExpired, questionEndsAt, roundAutoRun, roundAutoNextAt, roundAutoFinishPhase, currentRound, settings } =
+      arenaStore.state;
+
+    if (phase === 'QUESTION' && !timerExpired && questionEndsAt) {
+      const timeIsUp = now >= questionEndsAt;
+      const allAnsweredFast =
+        Boolean(roundAutoRun) &&
+        Boolean(settings.fastAdvanceWhenAllAnswered) &&
+        arenaStore.areAllConnectedEligibleAnswered() &&
+        now - (arenaStore.state.questionStartedAt || now) >= 800;
+
+      if (timeIsUp || allAnsweredFast) {
         arenaStore.markTimerExpired();
-        if (arenaStore.state.settings.autoRevealOnTimeout) {
+        if (settings.autoRevealOnTimeout || roundAutoRun) {
           arenaStore.revealActiveQuestion();
         }
         broadcastAll(arena);
       }
+    } else if (phase === 'REVEAL' && roundAutoRun && roundAutoNextAt && now >= roundAutoNextAt) {
+      if (roundAutoFinishPhase === 'FINALE_PODIUM') {
+        arenaStore.showFinalePodium();
+      } else if (roundAutoFinishPhase === 'LEADERBOARD') {
+        arenaStore.showLeaderboard();
+      } else {
+        try {
+          arenaStore.startNextQuestion(currentRound, { keepAutoRun: true });
+        } catch {
+          arenaStore.showLeaderboard();
+        }
+      }
+      broadcastAll(arena);
     }
   }
 }, 400);
@@ -428,6 +448,8 @@ io.on('connection', (socket) => {
     }
   };
 
+  socket.on('admin:start_round', adminGuard((s, { round }) => s.startRound(round)));
+  socket.on('admin:stop_auto_round', adminGuard((s) => s.stopAutoRun()));
   socket.on('admin:start_question', adminGuard((s, { questionId }) => s.startQuestion(questionId)));
   socket.on('admin:next_question', adminGuard((s, { round }) => s.startNextQuestion(round)));
   socket.on('admin:reveal', adminGuard((s) => s.revealActiveQuestion()));
