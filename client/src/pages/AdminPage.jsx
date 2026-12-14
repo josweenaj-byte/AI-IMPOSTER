@@ -357,6 +357,17 @@ export default function AdminPage() {
               </span>
               Player View
             </a>
+
+            <button
+              type="button"
+              onClick={() => window.open(`/?slot=test_${Date.now()}`, '_blank', 'noopener')}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                person_add
+              </span>
+              + Test Player
+            </button>
           </div>
         </header>
 

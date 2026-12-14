@@ -8,6 +8,23 @@ import { ImageLightbox } from '../components/ImageLightbox';
 
 const STORAGE_ID_KEY = 'aiimposter_player_id';
 
+function getSessionConfig() {
+  if (typeof window === 'undefined') {
+    return { storage: null, key: STORAGE_ID_KEY, isIsolated: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const slot = params.get('slot') || params.get('player');
+  const isNew = params.get('new') === '1' || Boolean(slot);
+  if (isNew) {
+    return {
+      storage: window.sessionStorage,
+      key: slot ? `${STORAGE_ID_KEY}_${slot}` : STORAGE_ID_KEY,
+      isIsolated: true,
+    };
+  }
+  return { storage: window.localStorage, key: STORAGE_ID_KEY, isIsolated: false };
+}
+
 export default function ParticipantPage() {
   const [gameState, setGameState] = useState(null);
   const [me, setMe] = useState(null);
@@ -20,17 +37,19 @@ export default function ParticipantPage() {
   const [connected, setConnected] = useState(socket.connected);
   const [lightbox, setLightbox] = useState({ open: false, src: '', caption: '' });
 
+  const sessionCfg = getSessionConfig();
+
   useEffect(() => {
     const onConnect = () => {
       setConnected(true);
-      const savedId = localStorage.getItem(STORAGE_ID_KEY);
+      const savedId = sessionCfg.storage?.getItem(sessionCfg.key);
       if (savedId) {
         socket.emit('player:reconnect', { playerId: savedId }, (res) => {
           if (res?.ok && res.profile) {
             setMe(res.profile);
             setMyAnswer(res.myAnswer || null);
           } else {
-            localStorage.removeItem(STORAGE_ID_KEY);
+            sessionCfg.storage?.removeItem(sessionCfg.key);
             setMe(null);
           }
         });
@@ -100,14 +119,14 @@ export default function ParticipantPage() {
     socket.emit(
       'player:join',
       {
-        playerId: localStorage.getItem(STORAGE_ID_KEY),
+        playerId: sessionCfg.storage?.getItem(sessionCfg.key) || null,
         name: nameInput.trim(),
         avatar: selectedAvatar,
       },
       (res) => {
         setJoining(false);
         if (res?.ok && res.profile) {
-          localStorage.setItem(STORAGE_ID_KEY, res.profile.id);
+          sessionCfg.storage?.setItem(sessionCfg.key, res.profile.id);
           setMe(res.profile);
           setMyAnswer(res.myAnswer || null);
         } else {
@@ -115,6 +134,16 @@ export default function ParticipantPage() {
         }
       }
     );
+  };
+
+  const handleSwitchAccount = () => {
+    sessionCfg.storage?.removeItem(sessionCfg.key);
+    setMe(null);
+    setMyAnswer(null);
+    setNameInput('');
+    setError('');
+    socket.disconnect();
+    socket.connect();
   };
 
   const handleAnswer = (choice) => {
@@ -390,6 +419,18 @@ export default function ParticipantPage() {
                 <span className="font-mono text-label-sm px-gutter-sm py-gutter-xs bg-blue-tint text-light-primary border-2 border-ink rounded-full tabular-nums arcade-shadow-sm">
                   #{myRank} • {myDisplayScore} PTS
                 </span>
+              )}
+              {phase === 'LOBBY' && (
+                <button
+                  type="button"
+                  onClick={handleSwitchAccount}
+                  title="Switch / Create Another Account"
+                  className="w-8 h-8 rounded-full bg-light-surface-bright border-2 border-ink arcade-shadow-sm flex items-center justify-center text-light-on-surface hover:bg-pink-tint transition"
+                >
+                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                    person_add
+                  </span>
+                </button>
               )}
             </div>
           </header>
