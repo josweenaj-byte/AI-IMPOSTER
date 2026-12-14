@@ -306,8 +306,23 @@ async function run() {
       }
     }
 
+    // Verify mid-timer Skip stops old timer and immediately restarts fresh timer on next question
+    console.log('9c. Verifying instant Skip -> Next Question stops old timer & restarts fresh timer...');
+    await emitAck(admin, 'admin:reset_game', { keepPlayers: true, arena: 'test' });
+    await emitAck(admin, 'admin:start_round', { round: 1, arena: 'test' });
+    await wait(250);
+    const firstQId = latestTestState.activeQuestion.id;
+    const firstEndsAt = latestTestState.questionEndsAt;
+    await wait(300);
+    await emitAck(admin, 'admin:skip_question', { arena: 'test' });
+    await wait(150);
+    assert.strictEqual(latestTestState.phase, 'QUESTION', 'Skip immediately entered next question');
+    assert.notStrictEqual(latestTestState.activeQuestion.id, firstQId, 'Skipped to a new question immediately');
+    assert.strictEqual(latestTestState.timerExpired, false, 'Fresh timer active on skipped question');
+    assert(latestTestState.questionEndsAt > firstEndsAt, 'Timer restarted with new end timestamp');
+
     await emitAck(admin, 'admin:reset_game', { keepPlayers: false, arena: 'test' });
-    console.log('ALL E2E TESTS PASSED (health, auth, dual QR via /, unguessable routes, 30 live players, auto-run rounds, full test sandbox)!');
+    console.log('ALL E2E TESTS PASSED (health, auth, dual QR via /, unguessable routes, 30 live players, instant auto-run, skip+timer restart, full test sandbox)!');
   } finally {
     for (const s of sockets) s.disconnect();
     serverProc.kill();

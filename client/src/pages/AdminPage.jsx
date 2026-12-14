@@ -790,6 +790,7 @@ export default function AdminPage() {
                       </span>
                       {phase === 'QUESTION' && (
                         <CountdownRing
+                          key={activeQuestion?.id || 'ring'}
                           remainingSec={remainingSec}
                           totalSec={adminState.questionDurationSec}
                           timerExpired={adminState.timerExpired}
@@ -862,23 +863,40 @@ export default function AdminPage() {
                           ))}
                         </div>
 
-                        {phase === 'QUESTION' && (
+                        {(phase === 'QUESTION' || phase === 'REVEAL') && (
                           <div className="flex flex-wrap gap-gutter-xs pt-1">
                             <button
                               type="button"
-                              onClick={() => emitAdmin('admin:reveal', {}, 'Answer revealed & scores updated!')}
-                              className="px-gutter-sm py-1 bg-light-primary text-light-on-primary border border-ink rounded-sm font-mono text-[11px] font-bold"
+                              onClick={() =>
+                                emitAdmin(
+                                  'admin:skip_question',
+                                  {},
+                                  'Timer restarted — skipped to next question!'
+                                )
+                              }
+                              className="px-gutter-sm py-1 bg-light-primary text-light-on-primary border border-ink rounded-sm font-mono text-[11px] font-bold hover:-translate-y-0.5 transition"
                             >
-                              Reveal Early
+                              Skip &rarr; Next Question
                             </button>
-                            {!adminState.timerExpired && (
-                              <button
-                                type="button"
-                                onClick={() => emitAdmin('admin:force_expire_timer', {}, 'Timer locked')}
-                                className="px-gutter-sm py-1 bg-pink-tint text-light-on-secondary-container border border-ink rounded-sm font-mono text-[11px]"
-                              >
-                                Lock Timer
-                              </button>
+                            {phase === 'QUESTION' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => emitAdmin('admin:reveal', {}, 'Answer revealed & scores updated!')}
+                                  className="px-gutter-sm py-1 bg-blue-tint text-light-primary border border-ink rounded-sm font-mono text-[11px] font-bold"
+                                >
+                                  Reveal Answer
+                                </button>
+                                {!adminState.timerExpired && (
+                                  <button
+                                    type="button"
+                                    onClick={() => emitAdmin('admin:force_expire_timer', {}, 'Timer locked')}
+                                    className="px-gutter-sm py-1 bg-pink-tint text-light-on-secondary-container border border-ink rounded-sm font-mono text-[11px]"
+                                  >
+                                    Stop Timer
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         )}

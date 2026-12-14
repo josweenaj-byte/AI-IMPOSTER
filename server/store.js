@@ -456,6 +456,30 @@ class GameStore {
     this.saveState();
   }
 
+  skipToNextQuestion() {
+    const keepAutoRun = Boolean(this.state.roundAutoRun);
+    const round = Number(this.state.currentRound) || 1;
+
+    // Stop active timer & score/mark current question completed before advancing
+    if (this.state.phase === 'QUESTION' && this.state.activeQuestionId) {
+      this.markTimerExpired();
+      this.revealActiveQuestion();
+    }
+
+    const roundQs = this.getRoundQuestions(round);
+    const next = roundQs.find((q) => !this.state.completedQuestionIds.includes(q.id));
+    if (next) {
+      return this.startQuestion(next.id, { keepAutoRun });
+    }
+
+    if (round === 4) {
+      this.showFinalePodium();
+    } else {
+      this.showLeaderboard();
+    }
+    return null;
+  }
+
   areAllConnectedEligibleAnswered() {
     if (this.state.phase !== 'QUESTION' || !this.state.activeQuestionId) return false;
     const qId = this.state.activeQuestionId;

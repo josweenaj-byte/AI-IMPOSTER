@@ -332,7 +332,7 @@ setInterval(() => {
       broadcastAll(arena);
     }
   }
-}, 400);
+}, 200);
 
 function joinSocketArena(socket, nextArena) {
   const target = normalizeArena(nextArena);
@@ -457,6 +457,7 @@ io.on('connection', (socket) => {
   };
 
   socket.on('admin:start_round', adminGuard((s, { round }) => s.startRound(round)));
+  socket.on('admin:skip_question', adminGuard((s) => s.skipToNextQuestion()));
   socket.on('admin:stop_auto_round', adminGuard((s) => s.stopAutoRun()));
   socket.on('admin:start_question', adminGuard((s, { questionId }) => s.startQuestion(questionId)));
   socket.on('admin:next_question', adminGuard((s, { round }) => s.startNextQuestion(round)));

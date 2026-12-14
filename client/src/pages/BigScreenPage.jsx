@@ -293,6 +293,7 @@ export default function BigScreenPage({ arena = 'live' }) {
                     </span>
                     {phase === 'QUESTION' && (
                       <CountdownRing
+                        key={activeQuestion?.id || 'screen-ring'}
                         remainingSec={remainingSec}
                         totalSec={gameState.questionDurationSec}
                         timerExpired={gameState.timerExpired}
