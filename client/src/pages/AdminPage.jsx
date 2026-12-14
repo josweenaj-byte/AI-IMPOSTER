@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { socket, useServerCountdown } from '../socket';
+import { apiUrl, assetUrl } from '../config';
 import { CountdownRing } from '../components/CountdownRing';
 import { LeaderboardView } from '../components/LeaderboardView';
 
@@ -89,7 +90,7 @@ export default function AdminPage() {
   const uploadSingleImage = async (file) => {
     const fd = new FormData();
     fd.append('images', file);
-    const res = await fetch('/api/admin/upload', {
+    const res = await fetch(apiUrl('/api/admin/upload'), {
       method: 'POST',
       headers: { 'x-admin-pin': pin },
       body: fd,
@@ -160,7 +161,7 @@ export default function AdminPage() {
             explanation: qExplanation,
           };
 
-      const res = await fetch('/api/admin/questions', {
+      const res = await fetch(apiUrl('/api/admin/questions'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -190,7 +191,7 @@ export default function AdminPage() {
   };
 
   const handleDeleteQuestion = async (id) => {
-    const res = await fetch(`/api/admin/questions/${id}`, {
+    const res = await fetch(apiUrl(`/api/admin/questions/${id}`), {
       method: 'DELETE',
       headers: { 'x-admin-pin': pin },
     });
@@ -198,7 +199,7 @@ export default function AdminPage() {
   };
 
   const handleShuffleRound = async (round) => {
-    const res = await fetch(`/api/admin/questions/shuffle/${round}`, {
+    const res = await fetch(apiUrl(`/api/admin/questions/shuffle/${round}`), {
       method: 'POST',
       headers: { 'x-admin-pin': pin },
     });
@@ -467,7 +468,7 @@ export default function AdminPage() {
                       <div className="col-span-12 sm:col-span-5 rounded-md border-2 border-ink overflow-hidden bg-light-surface-container">
                         {activeQuestion.type === 'binary' && activePreviewUrl ? (
                           <img
-                            src={activePreviewUrl}
+                            src={assetUrl(activePreviewUrl)}
                             alt="Current mystery artwork"
                             className="w-full aspect-square object-cover"
                           />
@@ -476,7 +477,7 @@ export default function AdminPage() {
                             {activeQuestion.options.map((opt) => (
                               <div key={opt.slot} className="relative">
                                 <img
-                                  src={opt.url}
+                                  src={assetUrl(opt.url)}
                                   alt={`Option ${opt.slot}`}
                                   className={`w-full aspect-square object-cover rounded-sm border ${
                                     opt.slot === adminLiveStats?.correctSlot
@@ -897,7 +898,7 @@ export default function AdminPage() {
                   </label>
                   {qBinaryUrl && (
                     <img
-                      src={qBinaryUrl}
+                      src={assetUrl(qBinaryUrl)}
                       alt="Preview"
                       className="w-full max-h-40 object-contain rounded-sm border-2 border-ink bg-light-surface-bright"
                     />
@@ -943,7 +944,7 @@ export default function AdminPage() {
                         <label className="block text-center cursor-pointer">
                           {slot.url ? (
                             <img
-                              src={slot.url}
+                              src={assetUrl(slot.url)}
                               alt={`Pic ${idx + 1}`}
                               className="w-full h-24 object-cover rounded-sm border border-ink"
                             />
@@ -1015,7 +1016,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await fetch('/api/admin/questions/clear-demo', {
+                      await fetch(apiUrl('/api/admin/questions/clear-demo'), {
                         method: 'POST',
                         headers: { 'x-admin-pin': pin },
                       });
@@ -1028,7 +1029,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await fetch('/api/admin/questions/restore-demo', {
+                      await fetch(apiUrl('/api/admin/questions/restore-demo'), {
                         method: 'POST',
                         headers: { 'x-admin-pin': pin },
                       });
@@ -1097,7 +1098,7 @@ export default function AdminPage() {
 
                               {q.type === 'binary' ? (
                                 <img
-                                  src={q.imageUrl}
+                                  src={assetUrl(q.imageUrl)}
                                   alt={q.title}
                                   className="w-full h-24 object-cover rounded-sm border border-ink bg-light-surface-bright"
                                 />
@@ -1106,7 +1107,7 @@ export default function AdminPage() {
                                   {q.images.map((img) => (
                                     <div key={img.id} className="relative">
                                       <img
-                                        src={img.url}
+                                        src={assetUrl(img.url)}
                                         alt=""
                                         className={`w-full h-14 object-cover rounded-sm border ${
                                           img.isAi ? 'border-light-error ring-1 ring-light-error' : 'border-ink'

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { socket, useServerCountdown } from '../socket';
+import { apiUrl, assetUrl } from '../config';
 import { AvatarBadge } from '../components/Avatars';
 import { CountdownRing } from '../components/CountdownRing';
 import { LeaderboardView, PodiumView } from '../components/LeaderboardView';
@@ -19,7 +20,9 @@ export default function BigScreenPage() {
   useEffect(() => {
     const onState = (s) => setGameState(s);
     socket.on('game:state', onState);
-    fetch('/api/network-info')
+    const originParam =
+      typeof window !== 'undefined' ? `?origin=${encodeURIComponent(window.location.origin)}` : '';
+    fetch(apiUrl(`/api/network-info${originParam}`))
       .then((r) => r.json())
       .then(setNetInfo)
       .catch(() => {});
@@ -256,7 +259,7 @@ export default function BigScreenPage() {
                   <div className="flex flex-col gap-gutter-md flex-1">
                     <div className="relative w-full flex-1 min-h-[340px] max-h-[56vh] rounded-md border-2 border-ink overflow-hidden bg-light-surface-container flex items-center justify-center p-gutter-xs">
                       <img
-                        src={activeQuestion.imageUrl}
+                        src={assetUrl(activeQuestion.imageUrl)}
                         alt="Projected mystery artwork"
                         className="max-h-[53vh] w-auto object-contain rounded-sm"
                       />
@@ -342,7 +345,7 @@ export default function BigScreenPage() {
                           >
                             <div className="p-gutter-xs bg-light-surface-container flex-1 flex items-center justify-center min-h-[180px]">
                               <img
-                                src={opt.url}
+                                src={assetUrl(opt.url)}
                                 alt={`Option ${opt.slot}`}
                                 className={`w-full object-contain rounded-sm ${
                                   activeQuestion.options.length === 2 ? 'max-h-[42vh]' : 'max-h-[24vh]'

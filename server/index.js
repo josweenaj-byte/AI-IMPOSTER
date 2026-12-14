@@ -27,6 +27,10 @@ const store = new GameStore();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, phase: store.state.phase, players: Object.keys(store.state.players).length });
+});
+
 // Anonymized upload storage: strips original filename to eliminate any pattern/clue
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOADS_DIR),
@@ -75,7 +79,16 @@ app.get('/api/network-info', async (req, res) => {
     const hostHeader = req.headers.host || `${lanIp}:${PORT}`;
     const isLocalhost = hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1');
     const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-    const joinUrl = isLocalhost ? `http://${lanIp}:${PORT}` : `${protocol}://${hostHeader}`;
+    const rawOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
+    const isValidPublicOrigin =
+      /^https?:\/\/[^/\s]+$/i.test(rawOrigin) &&
+      !rawOrigin.includes('localhost') &&
+      !rawOrigin.includes('127.0.0.1');
+    const joinUrl = isValidPublicOrigin
+      ? rawOrigin
+      : isLocalhost
+      ? `http://${lanIp}:${PORT}`
+      : `${protocol}://${hostHeader}`;
     const qrDataUrl = await QRCode.toDataURL(joinUrl, {
       margin: 2,
       width: 320,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
+import { SERVER_URL } from './config';
 
-export const socket = io({
+export const socket = io(SERVER_URL || undefined, {
   autoConnect: true,
   reconnection: true,
   reconnectionAttempts: Infinity,

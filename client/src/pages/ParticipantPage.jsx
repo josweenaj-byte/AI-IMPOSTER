@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { socket, useServerCountdown } from '../socket';
+import { assetUrl } from '../config';
 import { AVATARS, AvatarBadge, DONE_HERO_IMG, getAvatarSrc } from '../components/Avatars';
 import { LeaderboardView, PodiumView } from '../components/LeaderboardView';
 import { ImageLightbox } from '../components/ImageLightbox';
@@ -563,13 +564,13 @@ export default function ParticipantPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              openZoom(activeQ.imageUrl, `ROUND ${qRound} MYSTERY ARTWORK`)
+                              openZoom(assetUrl(activeQ.imageUrl), `ROUND ${qRound} MYSTERY ARTWORK`)
                             }
                             aria-label="Tap to enlarge artwork"
                             className="relative w-full aspect-square rounded-md border-2 border-ink overflow-hidden bg-light-surface-container cursor-zoom-in block p-0 group"
                           >
                             <img
-                              src={activeQ.imageUrl}
+                              src={assetUrl(activeQ.imageUrl)}
                               alt="Mystery artwork"
                               className="w-full h-full object-cover"
                             />
@@ -644,7 +645,7 @@ export default function ParticipantPage() {
                                 }`}
                               >
                                 <img
-                                  src={opt.url}
+                                  src={assetUrl(opt.url)}
                                   alt={`Option ${opt.slot} artwork`}
                                   className="w-full h-full object-cover"
                                 />
@@ -653,11 +654,11 @@ export default function ParticipantPage() {
                                   tabIndex={0}
                                   aria-label={`Zoom Image ${opt.slot}`}
                                   onClick={(e) =>
-                                    openZoom(opt.url, `ROUND ${qRound} — IMAGE ${opt.slot}`, e)
+                                    openZoom(assetUrl(opt.url), `ROUND ${qRound} — IMAGE ${opt.slot}`, e)
                                   }
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter')
-                                      openZoom(opt.url, `ROUND ${qRound} — IMAGE ${opt.slot}`, e);
+                                      openZoom(assetUrl(opt.url), `ROUND ${qRound} — IMAGE ${opt.slot}`, e);
                                   }}
                                   className="absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full bg-light-surface-bright/95 border border-ink flex items-center justify-center text-ink"
                                 >
