@@ -1,23 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Crown,
-  Eye,
-  Flame,
-  Lock,
-  Monitor,
-  ShieldCheck,
-  Sparkles,
-  Trophy,
-  UserPlus,
-  XCircle,
-} from 'lucide-react';
 import { socket, useServerCountdown } from '../socket';
-import { AVATARS, AvatarBadge } from '../components/Avatars';
-import { CountdownRing } from '../components/CountdownRing';
+import { AVATARS, AvatarBadge, DONE_HERO_IMG, getAvatarSrc } from '../components/Avatars';
 import { LeaderboardView, PodiumView } from '../components/LeaderboardView';
+import { ImageLightbox } from '../components/ImageLightbox';
 
 const STORAGE_ID_KEY = 'aiimposter_player_id';
 
@@ -31,6 +17,7 @@ export default function ParticipantPage() {
   const [joining, setJoining] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [connected, setConnected] = useState(socket.connected);
+  const [lightbox, setLightbox] = useState({ open: false, src: '', caption: '' });
 
   useEffect(() => {
     const onConnect = () => {
@@ -75,14 +62,13 @@ export default function ParticipantPage() {
     };
   }, []);
 
-  // Reset local myAnswer when activeQuestion changes
   useEffect(() => {
     if (gameState?.phase === 'LOBBY') {
       setMyAnswer(null);
     }
+    setLightbox({ open: false, src: '', caption: '' });
   }, [gameState?.phase, gameState?.activeQuestion?.id]);
 
-  // Confetti for Top Winner or Qualified Finalist!
   useEffect(() => {
     if (!me || !gameState) return;
     if (gameState.phase === 'QUALIFICATION' && me.qualifiedForFinale) {
@@ -106,7 +92,7 @@ export default function ParticipantPage() {
     e.preventDefault();
     setError('');
     if (!nameInput.trim()) {
-      setError('Enter your Agent / Team name');
+      setError('ENTER A NAME TO JOIN');
       return;
     }
     setJoining(true);
@@ -144,83 +130,158 @@ export default function ParticipantPage() {
     });
   };
 
-  const myLeaderboardEntry = gameState?.leaderboard?.find((p) => p.id === me?.id);
-  const myRank = myLeaderboardEntry?.rank || '—';
-  const myDisplayScore = myLeaderboardEntry?.displayScore ?? me?.score ?? 0;
+  const openZoom = (src, caption, e) => {
+    if (e) e.stopPropagation();
+    if (!src) return;
+    setLightbox({ open: true, src, caption: caption || 'MYSTERY ARTWORK' });
+  };
 
-  // --- Screen 1: Profile Creation ---
+  // Live duplicate-name check for Profile Setup
+  const trimmedName = nameInput.trim();
+  const isNameTaken = Boolean(
+    trimmedName &&
+      (gameState?.leaderboard || []).some(
+        (p) => p.connected && p.name.toLowerCase() === trimmedName.toLowerCase()
+      )
+  );
+
+  // --- Screen 1: Profile Creation & Pixel Hero Pick ---
   if (!me) {
     return (
-      <div className="min-h-screen cyber-grid flex flex-col items-center justify-center px-4 py-8 relative">
-        <div className="w-full max-w-md rounded-3xl border border-cyan-500/25 bg-slate-950/90 backdrop-blur-xl p-6 sm:p-8 shadow-[0_0_50px_rgba(0,240,255,0.12)]">
-          <div className="text-center mb-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/30 text-cyan-300 font-mono text-xs tracking-widest uppercase mb-3">
-              <Sparkles size={13} /> THE MISSION: SPOT THE IMPOSTER
-            </div>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
-              AI <span className="text-rose-500">IMPOSTER</span>
-            </h1>
-            <p className="text-sm text-slate-400 mt-2">
-              Create your agent profile to join the live arena.
-            </p>
-          </div>
+      <div className="min-h-screen w-full pixel-heart-bg">
+        <div className="min-h-screen w-full backdrop-blur-[1.5px] bg-pink-tint/15 flex flex-col items-center justify-center py-gutter-lg">
+          <main className="w-full max-w-md px-page-margin flex flex-col gap-gutter-md">
+            <header className="flex flex-col items-center gap-gutter-sm pt-gutter-xs">
+              <div className="flex items-center justify-center gap-gutter-xs">
+                <span
+                  className="material-symbols-outlined text-title-md text-light-secondary-container"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                  aria-hidden="true"
+                >
+                  favorite
+                </span>
+                <h1 className="font-pixel text-headline-lg-mobile pixel-title-glow text-center whitespace-nowrap">
+                  AI IMPOSTER
+                </h1>
+                <span
+                  className="material-symbols-outlined text-title-md text-light-secondary-container"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                  aria-hidden="true"
+                >
+                  favorite
+                </span>
+              </div>
 
-          <form onSubmit={handleJoin} className="space-y-5">
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-slate-400 mb-2">
-                Agent / Team Name
-              </label>
-              <input
-                type="text"
-                maxLength={24}
-                value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                placeholder="e.g. PixelHawks or Alex"
-                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-4 py-3.5 text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 font-medium"
-                autoFocus
-              />
-            </div>
+              <div className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  groups
+                </span>
+                <span className="font-mono text-label-sm tabular-nums">
+                  {gameState?.connectedPlayers ?? 0} ONLINE
+                </span>
+              </div>
+            </header>
 
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-slate-400 mb-2">
-                Choose Your Emblem
-              </label>
-              <div className="grid grid-cols-5 gap-2.5">
-                {AVATARS.map((av) => {
-                  const active = selectedAvatar === av.id;
-                  return (
-                    <button
-                      type="button"
-                      key={av.id}
-                      onClick={() => setSelectedAvatar(av.id)}
-                      className={`p-1.5 rounded-2xl border flex items-center justify-center transition ${
-                        active
-                          ? 'border-cyan-400 bg-cyan-500/20 scale-105 shadow-[0_0_16px_rgba(0,240,255,0.3)]'
-                          : 'border-slate-800 bg-slate-900/70 opacity-75 hover:opacity-100'
+            <section aria-label="Player setup">
+              <form
+                onSubmit={handleJoin}
+                className="w-full p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md"
+              >
+                <div className="flex flex-col gap-gutter-xs">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-label-lg text-light-on-surface">Your Name</span>
+                    <input
+                      id="codename-input"
+                      type="text"
+                      value={nameInput}
+                      onChange={(e) => {
+                        setNameInput(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder="Enter a unique name..."
+                      maxLength={24}
+                      autoFocus
+                      className="w-full px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-lg border-2 border-ink rounded-md arcade-shadow-sm focus:border-light-primary focus:ring-2 focus:ring-light-primary focus:outline-none"
+                    />
+                    <span
+                      className={`font-mono text-label-sm ${
+                        !trimmedName
+                          ? 'text-light-on-surface-variant'
+                          : isNameTaken
+                          ? 'text-light-error'
+                          : 'text-success'
                       }`}
                     >
-                      <AvatarBadge avatarId={av.id} size="md" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                      {!trimmedName
+                        ? 'ENTER A UNIQUE AGENT NAME'
+                        : isNameTaken
+                        ? 'NAME TAKEN — PICK A UNIQUE NAME'
+                        : 'NAME AVAILABLE — NO DUPLICATES ALLOWED'}
+                    </span>
+                  </label>
+                </div>
 
-            {error && (
-              <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-2.5 text-sm text-rose-300 flex items-center gap-2">
-                <AlertTriangle size={16} /> {error}
-              </div>
-            )}
+                {/* Scrollable Pixel Heroes Strip */}
+                <div className="flex flex-col gap-gutter-sm">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <span className="font-body text-label-lg text-light-on-surface">Pick Pixel Hero</span>
+                    <span className="font-mono text-label-sm text-light-on-surface-variant">SCROLL →</span>
+                  </div>
 
-            <button
-              type="submit"
-              disabled={joining || !connected}
-              className="w-full rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-display font-bold text-lg py-3.5 shadow-lg shadow-cyan-500/25 transition flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <UserPlus size={20} />
-              {joining ? 'Joining Arena...' : connected ? 'Enter Arena' : 'Connecting...'}
-            </button>
-          </form>
+                  <div className="hero-scroll flex items-stretch gap-gutter-sm overflow-x-auto pb-gutter-sm pt-gutter-xs">
+                    {AVATARS.map((av, idx) => {
+                      const active = selectedAvatar === av.id;
+                      return (
+                        <button
+                          type="button"
+                          key={av.id}
+                          aria-pressed={active}
+                          onClick={() => setSelectedAvatar(av.id)}
+                          className={`shrink-0 w-24 p-gutter-sm bg-light-surface-bright border-2 border-ink rounded-lg flex flex-col items-center gap-gutter-xs cursor-pointer text-center transition ${
+                            active
+                              ? 'selected-arcade-border ring-2 ring-light-secondary-container'
+                              : 'hover:bg-pink-tint'
+                          }`}
+                        >
+                          <img
+                            src={av.src}
+                            alt={`${av.label} pixel sprite`}
+                            className="hero-float w-14 h-14 object-contain"
+                            style={{ animationDelay: `${(idx * 0.2).toFixed(2)}s` }}
+                          />
+                          <span className="font-body text-body-md text-light-on-surface truncate w-full">
+                            {av.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="p-gutter-sm bg-light-error-container border-2 border-ink rounded-md flex items-center gap-gutter-xs text-light-on-error-container font-mono text-label-sm">
+                    <span className="material-symbols-outlined text-title-md shrink-0" aria-hidden="true">
+                      warning
+                    </span>
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={joining || !connected || isNameTaken}
+                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow font-body text-label-lg transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                    rocket_launch
+                  </span>
+                  <span>
+                    {joining ? 'Joining Arena...' : connected ? 'Join the Mission' : 'Connecting...'}
+                  </span>
+                </button>
+              </form>
+            </section>
+          </main>
         </div>
       </div>
     );
@@ -228,332 +289,620 @@ export default function ParticipantPage() {
 
   const phase = gameState?.phase || 'LOBBY';
   const activeQ = gameState?.activeQuestion;
-  const isFinale = gameState?.currentRound === 4;
+  const currentRound = gameState?.currentRound || 1;
+  const isFinale = currentRound === 4;
   const isSpectatingFinale = isFinale && !me.qualifiedForFinale;
   const mirrorImages = gameState?.settings?.mirrorImagesToPlayers;
+  const finalistCount = gameState?.settings?.finalistCount || 5;
+
+  const leaderboard = gameState?.leaderboard || [];
+  const myLeaderboardEntry = leaderboard.find((p) => p.id === me.id);
+  const myRank = myLeaderboardEntry?.rank || '—';
+  const myDisplayScore = myLeaderboardEntry?.displayScore ?? me.score ?? 0;
+
+  const qRound = activeQ?.round || currentRound;
+  const roundTotal = gameState?.roundTotals?.[qRound] || 0;
+  const roundDone = gameState?.roundCompleted?.[qRound] || 0;
+  const qNumber = Math.min(roundTotal || 1, roundDone + (phase === 'QUESTION' ? 1 : 0));
+
+  const heroBgStyle = {
+    backgroundImage: `linear-gradient(rgba(255, 236, 240, 0.78), rgba(255, 236, 240, 0.78)), url("${getAvatarSrc(
+      me.avatar
+    )}")`,
+  };
+
+  const floatingHeading =
+    phase === 'LOBBY'
+      ? 'AI IMPOSTER'
+      : phase === 'LEADERBOARD' || phase === 'QUALIFICATION'
+      ? 'SCOREBOARD'
+      : phase === 'FINALE_PODIUM'
+      ? 'DONE!'
+      : qRound === 4
+      ? isSpectatingFinale
+        ? 'ROUND 4'
+        : 'FINALE'
+      : `ROUND ${qRound}`;
+
+  const choiceLabel = (choice) => {
+    if (choice === 'AI') return 'AI IMPOSTER';
+    if (choice === 'HUMAN') return 'HUMAN ART';
+    return `IMAGE ${choice}`;
+  };
+
+  const finalists = leaderboard.filter((p) => p.qualifiedForFinale);
 
   return (
-    <div className="min-h-screen cyber-grid flex flex-col">
-      {/* Top Player Status Bar */}
-      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md px-4 py-3">
-        <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <AvatarBadge avatarId={me.avatar} size="sm" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-display font-bold text-sm text-white truncate">{me.name}</span>
-                <span className={`w-2 h-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
-              </div>
-              <div className="text-[11px] font-mono text-slate-400 flex items-center gap-2">
-                <span>Rank #{myRank}</span>
-                {me.streak >= 2 && (
-                  <span className="text-orange-400 inline-flex items-center gap-0.5">
-                    <Flame size={11} /> {me.streak}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {me.qualifiedForFinale && (
-              <span className="hidden xs:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[10px] font-mono font-bold">
-                <ShieldCheck size={12} /> FINALIST
+    <div
+      className={`min-h-screen w-full flex flex-col items-center justify-center py-gutter-lg ${
+        phase === 'LOBBY' || phase === 'FINALE_PODIUM' ? 'pixel-heart-bg' : 'pixel-char-bg'
+      }`}
+      style={phase === 'LOBBY' || phase === 'FINALE_PODIUM' ? undefined : heroBgStyle}
+    >
+      <main className="w-full max-w-md px-page-margin flex flex-col gap-gutter-md">
+        {/* Top Floating Glassy Pixelated Heading (except Finale Podium which places it under Done Hero) */}
+        {phase !== 'FINALE_PODIUM' && (
+          <div className="flex justify-center">
+            <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs inline-flex items-center justify-center">
+              <span className="font-pixel text-headline-lg-mobile pixel-title-glow tracking-wider whitespace-nowrap">
+                {floatingHeading}
               </span>
-            )}
-            <div className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-1.5 text-right">
-              <div className="font-mono font-bold text-base text-cyan-300 leading-none">{myDisplayScore}</div>
-              <div className="text-[9px] font-mono uppercase tracking-widest text-slate-500">PTS</div>
             </div>
           </div>
-        </div>
-      </header>
+        )}
 
-      {/* Main Content */}
-      <main className="flex-1 px-4 py-6 max-w-xl w-full mx-auto flex flex-col justify-center">
+        {/* Top Player & Status Bar */}
+        {phase !== 'FINALE_PODIUM' && (
+          <header className="flex items-center justify-between gap-gutter-sm">
+            <div className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs bg-light-surface-bright border-2 border-ink rounded-full arcade-shadow-sm min-w-0">
+              <AvatarBadge avatarId={me.avatar} size="xs" rounded="full" className="!border" />
+              <span className="font-body text-label-lg text-light-on-surface truncate">{me.name}</span>
+              <span
+                className={`w-2 h-2 rounded-full border border-ink shrink-0 ${
+                  connected ? 'bg-success' : 'bg-light-error'
+                }`}
+              />
+            </div>
+
+            <div className="flex items-center gap-gutter-xs shrink-0">
+              {(phase === 'QUESTION' || phase === 'REVEAL') && activeQ ? (
+                <>
+                  <span className="font-mono text-label-sm px-gutter-sm py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full tabular-nums arcade-shadow-sm">
+                    {isSpectatingFinale ? `#${myRank} • WATCHING` : `R${qRound} • Q${qNumber}/${roundTotal || '?'}`}
+                  </span>
+                  {phase === 'QUESTION' && (
+                    <span
+                      className={`inline-flex items-center gap-1 font-mono text-label-sm px-gutter-sm py-gutter-xs border-2 border-ink rounded-full tabular-nums arcade-shadow-sm ${
+                        !gameState.timerExpired && remainingSec <= 8
+                          ? 'bg-light-error-container text-light-error animate-pulse'
+                          : 'bg-pink-tint text-light-on-secondary-container'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                        timer
+                      </span>
+                      <span>{gameState.timerExpired ? '0s' : `${remainingSec}s`}</span>
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="font-mono text-label-sm px-gutter-sm py-gutter-xs bg-blue-tint text-light-primary border-2 border-ink rounded-full tabular-nums arcade-shadow-sm">
+                  #{myRank} • {myDisplayScore} PTS
+                </span>
+              )}
+            </div>
+          </header>
+        )}
+
         {error && (
-          <div className="mb-4 rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-2.5 text-sm text-rose-300 flex items-center gap-2">
-            <AlertTriangle size={16} /> {error}
+          <div className="p-gutter-sm bg-light-error-container border-2 border-ink rounded-md flex items-center gap-gutter-xs text-light-on-error-container font-mono text-label-sm">
+            <span className="material-symbols-outlined text-title-md shrink-0" aria-hidden="true">
+              warning
+            </span>
+            <span>{error}</span>
           </div>
         )}
 
         {/* LOBBY */}
         {phase === 'LOBBY' && (
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/85 p-6 sm:p-8 text-center space-y-5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-mono text-xs">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" /> PROFILE REGISTERED
-            </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
-              Ready, Agent {me.name}?
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Watch the <span className="text-cyan-300 font-semibold">Big Screen</span> for each visual challenge.
-              Distinguish genuine human creativity from AI-generated imposters across 4 rounds!
-            </p>
-            <div className="grid grid-cols-2 gap-3 text-left pt-2">
-              <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5">
-                <div className="text-[11px] font-mono text-slate-400 uppercase">Agents Online</div>
-                <div className="font-mono text-2xl font-bold text-white mt-0.5">{gameState?.connectedPlayers || 1}</div>
+          <section aria-live="polite">
+            <article className="w-full p-gutter-xl bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col items-center text-center gap-gutter-md">
+              <AvatarBadge avatarId={me.avatar} size="xl" rounded="md" className="arcade-shadow-sm" floating />
+
+              <div className="flex flex-col items-center gap-gutter-xs">
+                <span className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border border-ink rounded-full font-mono text-label-sm">
+                  WAITING FOR HOST TO START
+                </span>
+                <h2 className="font-headline text-headline-lg-mobile text-light-on-surface uppercase">
+                  {me.name} IS READY
+                </h2>
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Watch the <strong className="text-light-primary">Big Screen</strong> for each visual challenge and
+                  spot the AI Imposter across 4 rounds!
+                </p>
               </div>
-              <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5">
-                <div className="text-[11px] font-mono text-slate-400 uppercase">Mission Status</div>
-                <div className="font-mono text-sm font-bold text-amber-300 mt-1.5">Awaiting Host...</div>
+
+              <div className="inline-flex items-end gap-gutter-xs py-gutter-xs" aria-label="Waiting">
+                <span className="dot-jump-1 w-2.5 h-2.5 bg-ink border border-light-surface-bright inline-block" />
+                <span className="dot-jump-2 w-2.5 h-2.5 bg-ink border border-light-surface-bright inline-block" />
+                <span className="dot-jump-3 w-2.5 h-2.5 bg-ink border border-light-surface-bright inline-block" />
               </div>
-            </div>
-          </div>
+
+              <div className="grid grid-cols-2 gap-gutter-sm w-full text-left">
+                <div className="p-gutter-sm bg-blue-tint border-2 border-ink rounded-md">
+                  <div className="font-mono text-label-sm text-light-on-surface-variant">AGENTS ONLINE</div>
+                  <div className="font-pixel text-title-md text-light-primary mt-1 tabular-nums">
+                    {gameState?.connectedPlayers || 1}
+                  </div>
+                </div>
+                <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md">
+                  <div className="font-mono text-label-sm text-light-on-surface-variant">STATUS</div>
+                  <div className="font-mono text-label-lg text-light-on-secondary-container mt-1 font-bold">
+                    STANDBY
+                  </div>
+                </div>
+              </div>
+            </article>
+          </section>
         )}
 
-        {/* QUESTION */}
+        {/* QUESTION PHASE */}
         {phase === 'QUESTION' && activeQ && (
-          <div className="space-y-5">
-            {/* Round Header & Countdown */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/90 p-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest text-cyan-400">
-                  {isFinale ? (
-                    <span className="text-amber-300 font-bold">ROUND 4 — FINALE BLITZ</span>
-                  ) : (
-                    <span>ROUND {activeQ.round}</span>
-                  )}
-                </div>
-                <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
-                  {activeQ.prompt}
-                </h2>
-              </div>
-              <CountdownRing
-                remainingSec={remainingSec}
-                totalSec={gameState.questionDurationSec}
-                timerExpired={gameState.timerExpired}
-                size={76}
-              />
-            </div>
-
+          <section aria-labelledby="round-heading">
             {isSpectatingFinale ? (
-              <div className="rounded-3xl border border-slate-800 bg-slate-950/90 p-8 text-center space-y-3">
-                <Eye size={36} className="mx-auto text-slate-400" />
-                <h3 className="font-display text-xl font-bold text-white">Spectator Mode</h3>
-                <p className="text-sm text-slate-400">
-                  Only the Top {gameState?.settings?.finalistCount} finalists compete in the 30-second Finale! Watch the Big Screen to see who wins 1st &amp; 2nd place.
-                </p>
-              </div>
-            ) : myAnswer ? (
-              <div className="rounded-3xl border border-cyan-400/40 bg-cyan-500/10 p-8 text-center space-y-3 glow-cyan">
-                <Lock size={38} className="mx-auto text-cyan-300" />
-                <div className="text-xs font-mono uppercase tracking-widest text-cyan-300">Signal Locked In</div>
-                <h3 className="font-display text-2xl font-bold text-white">
-                  You selected:{' '}
-                  <span className="text-cyan-300">
-                    {myAnswer.choice === 'AI'
-                      ? 'AI IMPOSTER'
-                      : myAnswer.choice === 'HUMAN'
-                      ? 'HUMAN ART'
-                      : `IMAGE ${myAnswer.choice}`}
+              /* Round 4 Spectator Live Finale Scoreboard */
+              <article className="w-full p-gutter-md bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <h1 id="round-heading" className="font-pixel text-body-md text-light-on-surface tracking-tight">
+                    FINALE LIVE BOARD
+                  </h1>
+                  <span className="shrink-0 font-mono text-label-sm px-gutter-sm py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full tabular-nums">
+                    LIVE • 30s BLITZ
                   </span>
-                </h3>
-                <p className="text-xs font-mono text-slate-400">
-                  Response time: {(myAnswer.responseTimeMs / 1000).toFixed(2)}s • Waiting for host reveal...
-                </p>
-              </div>
-            ) : gameState.timerExpired ? (
-              <div className="rounded-3xl border border-rose-500/40 bg-rose-500/10 p-8 text-center space-y-2">
-                <XCircle size={38} className="mx-auto text-rose-400" />
-                <h3 className="font-display text-2xl font-bold text-white">Time&apos;s Up!</h3>
-                <p className="text-sm text-slate-300">Submissions are locked. Watch the Big Screen for the reveal.</p>
-              </div>
+                </div>
+
+                <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-xs min-w-0">
+                    <span className="material-symbols-outlined text-title-md text-light-on-secondary-container shrink-0" aria-hidden="true">
+                      visibility
+                    </span>
+                    <span className="font-body text-label-lg text-light-on-secondary-container truncate">
+                      Top {finalistCount} battling for 1st &amp; 2nd!
+                    </span>
+                  </div>
+                  <span className="font-mono text-label-sm text-light-on-secondary-container shrink-0">
+                    SPECTATOR
+                  </span>
+                </div>
+
+                <LeaderboardView
+                  players={finalists.length ? finalists : leaderboard.slice(0, finalistCount)}
+                  cutoffCount={2}
+                  cutoffLabel="TOP 2 WIN PODIUM"
+                  compact
+                />
+              </article>
             ) : (
-              <>
-                {!mirrorImages && (
-                  <div className="rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs text-slate-300 flex items-center justify-center gap-2">
-                    <Monitor size={15} className="text-cyan-400" /> Look at the <span className="font-semibold text-white">Big Screen</span> and tap your answer below!
+              /* Active Player Question Card */
+              <article className="w-full p-gutter-sm bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm">
+                <div className="flex items-center justify-between gap-gutter-sm px-gutter-xs pt-gutter-xs">
+                  <h1 id="round-heading" className="font-pixel text-body-md text-light-on-surface tracking-tight">
+                    SPOT THE IMPOSTER
+                  </h1>
+                  <span className="shrink-0 font-mono text-label-sm px-gutter-sm py-0.5 bg-pink-tint text-light-on-secondary-container border border-ink rounded-full">
+                    {myAnswer ? 'LOCKED' : gameState.timerExpired ? 'TIME UP' : isFinale ? '30s BLITZ' : 'PICK ONE'}
+                  </span>
+                </div>
+
+                <p className="px-gutter-xs font-body text-body-md text-light-on-surface-variant">
+                  {activeQ.prompt}
+                </p>
+
+                {myAnswer ? (
+                  <div className="flex flex-col gap-gutter-sm">
+                    <div className="p-gutter-md bg-blue-tint border-2 border-ink rounded-md flex flex-col items-center text-center gap-gutter-xs">
+                      <div className="flex items-center gap-gutter-xs text-light-primary">
+                        <span
+                          className="material-symbols-outlined text-title-lg"
+                          style={{ fontVariationSettings: "'FILL' 1" }}
+                          aria-hidden="true"
+                        >
+                          check_circle
+                        </span>
+                        <span className="font-pixel text-body-md">
+                          LOCKED IN: {choiceLabel(myAnswer.choice)}
+                        </span>
+                      </div>
+                      <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
+                        RESPONSE TIME: {(myAnswer.responseTimeMs / 1000).toFixed(2)}s
+                      </span>
+                    </div>
+
+                    {/* Jumping Dots Waiting Box */}
+                    <div className="p-gutter-md bg-pink-tint border-2 border-ink rounded-md flex flex-col items-center text-center gap-gutter-sm">
+                      <div className="inline-flex items-end gap-gutter-xs">
+                        <span className="font-pixel text-title-md text-light-on-secondary-container">
+                          {isFinale ? 'RESULTS' : 'WAITING'}
+                        </span>
+                        <span className="dot-jump-1 w-2 h-2 bg-ink inline-block" />
+                        <span className="dot-jump-2 w-2 h-2 bg-ink inline-block" />
+                        <span className="dot-jump-3 w-2 h-2 bg-ink inline-block" />
+                      </div>
+                      <span className="font-mono text-label-sm text-light-on-secondary-container">
+                        WATCH THE BIG SCREEN FOR HOST REVEAL
+                      </span>
+                    </div>
                   </div>
-                )}
-
-                {mirrorImages && activeQ.type === 'binary' && activeQ.imageUrl && (
-                  <div className="rounded-2xl overflow-hidden border border-slate-800 bg-black">
-                    <img src={activeQ.imageUrl} alt="Mystery Visual" className="w-full max-h-64 object-contain mx-auto" />
-                  </div>
-                )}
-
-                {activeQ.type === 'binary' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <button
-                      onClick={() => handleAnswer('HUMAN')}
-                      disabled={submitting}
-                      className="rounded-3xl border-2 border-cyan-400/50 bg-gradient-to-br from-cyan-500/20 to-slate-900 hover:border-cyan-300 active:scale-[0.98] p-7 text-center transition shadow-lg"
-                    >
-                      <div className="text-xs font-mono uppercase tracking-widest text-cyan-300 mb-1">Authentic</div>
-                      <div className="font-display text-2xl font-bold text-white">HUMAN ART</div>
-                      <div className="text-xs text-slate-400 mt-1">Created by a real human</div>
-                    </button>
-
-                    <button
-                      onClick={() => handleAnswer('AI')}
-                      disabled={submitting}
-                      className="rounded-3xl border-2 border-rose-500/50 bg-gradient-to-br from-rose-500/20 to-slate-900 hover:border-rose-400 active:scale-[0.98] p-7 text-center transition shadow-lg"
-                    >
-                      <div className="text-xs font-mono uppercase tracking-widest text-rose-300 mb-1">Synthetic</div>
-                      <div className="font-display text-2xl font-bold text-white">AI IMPOSTER</div>
-                      <div className="text-xs text-slate-400 mt-1">Generated / altered by AI</div>
-                    </button>
+                ) : gameState.timerExpired ? (
+                  <div className="p-gutter-lg bg-pink-tint border-2 border-ink rounded-md flex flex-col items-center text-center gap-gutter-xs">
+                    <span className="material-symbols-outlined text-display-lg-mobile text-light-error" aria-hidden="true">
+                      timer_off
+                    </span>
+                    <h2 className="font-pixel text-title-md text-light-on-surface">TIME&apos;S UP!</h2>
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      Submissions are locked. Watch the Big Screen for the reveal!
+                    </p>
                   </div>
                 ) : (
-                  <div className={`grid gap-3.5 ${activeQ.options.length === 2 ? 'grid-cols-2' : 'grid-cols-2'}`}>
-                    {activeQ.options.map((opt) => (
-                      <button
-                        key={opt.slot}
-                        onClick={() => handleAnswer(opt.slot)}
-                        disabled={submitting}
-                        className="rounded-3xl border-2 border-slate-700 hover:border-cyan-400 active:scale-[0.98] bg-slate-900/90 p-4 flex flex-col items-center justify-center gap-2.5 transition shadow-lg"
-                      >
-                        {mirrorImages && opt.url && (
-                          <img
-                            src={opt.url}
-                            alt={`Option ${opt.slot}`}
-                            className="w-full h-28 object-cover rounded-xl border border-slate-800"
-                          />
+                  <>
+                    {!mirrorImages && (
+                      <div className="p-gutter-sm bg-blue-tint border-2 border-ink rounded-md flex items-center justify-center gap-gutter-xs text-center">
+                        <span className="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">
+                          tv
+                        </span>
+                        <span className="font-mono text-label-sm text-light-primary">
+                          WATCH THE BIG SCREEN &amp; TAP YOUR ANSWER
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Binary Challenge (Round 1 & Round 4 Finale) */}
+                    {activeQ.type === 'binary' ? (
+                      <div className="flex flex-col gap-gutter-sm">
+                        {mirrorImages && activeQ.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openZoom(activeQ.imageUrl, `ROUND ${qRound} MYSTERY ARTWORK`)
+                            }
+                            aria-label="Tap to enlarge artwork"
+                            className="relative w-full aspect-square rounded-md border-2 border-ink overflow-hidden bg-light-surface-container cursor-zoom-in block p-0 group"
+                          >
+                            <img
+                              src={activeQ.imageUrl}
+                              alt="Mystery artwork"
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute bottom-2 right-2 px-2 py-1 rounded-full bg-light-surface-bright/95 border border-ink font-mono text-[11px] text-ink inline-flex items-center gap-1">
+                              <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                                zoom_in
+                              </span>
+                              TAP TO ZOOM
+                            </span>
+                          </button>
                         )}
-                        <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center font-display text-2xl font-bold text-cyan-300">
-                          {opt.slot}
+
+                        <div className="grid grid-cols-2 gap-gutter-sm items-stretch">
+                          <button
+                            type="button"
+                            onClick={() => handleAnswer('AI')}
+                            disabled={submitting}
+                            className="p-gutter-md bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow-sm flex flex-col items-center justify-center gap-gutter-xs cursor-pointer transition-transform duration-state-change ease-state-change hover:bg-pink-tint hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5 text-center"
+                          >
+                            <div className="w-11 h-11 rounded-md border-2 border-ink bg-pink-tint flex items-center justify-center">
+                              <span className="material-symbols-outlined text-title-lg text-light-on-secondary-container" aria-hidden="true">
+                                smart_toy
+                              </span>
+                            </div>
+                            <span className="font-body text-label-lg text-light-on-surface">
+                              AI Generated
+                            </span>
+                            <span className="font-mono text-[11px] text-light-on-surface-variant">
+                              AI IMPOSTER
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleAnswer('HUMAN')}
+                            disabled={submitting}
+                            className="p-gutter-md bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow-sm flex flex-col items-center justify-center gap-gutter-xs cursor-pointer transition-transform duration-state-change ease-state-change hover:bg-blue-tint hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5 text-center"
+                          >
+                            <div className="w-11 h-11 rounded-md border-2 border-ink bg-blue-tint flex items-center justify-center">
+                              <span className="material-symbols-outlined text-title-lg text-light-primary" aria-hidden="true">
+                                palette
+                              </span>
+                            </div>
+                            <span className="font-body text-label-lg text-light-on-surface">
+                              Human Art
+                            </span>
+                            <span className="font-mono text-[11px] text-light-on-surface-variant">
+                              REAL ART
+                            </span>
+                          </button>
                         </div>
-                        <span className="font-display font-bold text-sm text-white">IMAGE {opt.slot}</span>
-                      </button>
-                    ))}
-                  </div>
+                      </div>
+                    ) : (
+                      /* Multi-Pic Challenge (Round 2: 2 stacked, Round 3: 2x2 grid) */
+                      <div
+                        className={`grid gap-gutter-sm items-stretch ${
+                          activeQ.options.length === 2 ? 'grid-cols-1' : 'grid-cols-2'
+                        }`}
+                      >
+                        {activeQ.options.map((opt) => (
+                          <button
+                            type="button"
+                            key={opt.slot}
+                            onClick={() => handleAnswer(opt.slot)}
+                            disabled={submitting}
+                            className="p-gutter-xs bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow-sm flex flex-col gap-gutter-xs cursor-pointer transition-transform duration-state-change ease-state-change hover:bg-pink-tint hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5 text-left"
+                          >
+                            {mirrorImages && opt.url && (
+                              <div
+                                className={`relative w-full rounded-sm border-2 border-ink overflow-hidden bg-light-surface-container ${
+                                  activeQ.options.length === 2 ? 'aspect-[16/10]' : 'aspect-square'
+                                }`}
+                              >
+                                <img
+                                  src={opt.url}
+                                  alt={`Option ${opt.slot} artwork`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-label={`Zoom Image ${opt.slot}`}
+                                  onClick={(e) =>
+                                    openZoom(opt.url, `ROUND ${qRound} — IMAGE ${opt.slot}`, e)
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter')
+                                      openZoom(opt.url, `ROUND ${qRound} — IMAGE ${opt.slot}`, e);
+                                  }}
+                                  className="absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full bg-light-surface-bright/95 border border-ink flex items-center justify-center text-ink"
+                                >
+                                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                                    zoom_in
+                                  </span>
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-gutter-xs px-gutter-xs py-gutter-xs">
+                              <div className="inline-flex items-center gap-gutter-xs">
+                                <span className="w-7 h-7 rounded-sm border-2 border-ink bg-pink-tint inline-flex items-center justify-center font-pixel text-label-sm text-light-on-secondary-container shrink-0">
+                                  {opt.slot}
+                                </span>
+                                <span className="font-body text-label-lg text-light-on-surface">
+                                  Image {opt.slot}
+                                </span>
+                              </div>
+                              {activeQ.options.length === 2 && (
+                                <span className="font-mono text-label-sm text-light-on-surface-variant">
+                                  TAP TO PICK
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
-              </>
+              </article>
             )}
-          </div>
+          </section>
         )}
 
-        {/* REVEAL */}
+        {/* REVEAL PHASE */}
         {phase === 'REVEAL' && activeQ && (
-          <div className="space-y-4">
-            <div
-              className={`rounded-3xl border-2 p-7 text-center space-y-3 ${
-                isSpectatingFinale
-                  ? 'border-slate-700 bg-slate-900/80'
-                  : myAnswer?.isCorrect
-                  ? 'border-emerald-400 bg-emerald-500/15'
-                  : 'border-rose-500/60 bg-rose-500/15'
-              }`}
-            >
+          <section className="flex flex-col gap-gutter-md">
+            <article className="w-full p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col items-center text-center gap-gutter-md">
               {isSpectatingFinale ? (
                 <>
-                  <Eye size={40} className="mx-auto text-slate-400" />
-                  <h2 className="font-display text-2xl font-bold text-white">Answer Revealed!</h2>
+                  <div className="w-16 h-16 rounded-md border-2 border-ink bg-blue-tint flex items-center justify-center">
+                    <span className="material-symbols-outlined text-display-lg-mobile text-light-primary" aria-hidden="true">
+                      visibility
+                    </span>
+                  </div>
+                  <h2 className="font-pixel text-title-md text-light-on-surface">ANSWER REVEALED!</h2>
                 </>
               ) : myAnswer?.isCorrect ? (
                 <>
-                  <CheckCircle2 size={46} className="mx-auto text-emerald-400" />
-                  <div className="font-mono text-xs uppercase tracking-widest text-emerald-300">Imposter Spotted!</div>
-                  <h2 className="font-display text-3xl font-bold text-white">+{myAnswer.pointsAwarded} PTS</h2>
+                  <div className="w-16 h-16 rounded-md border-2 border-ink bg-blue-tint flex items-center justify-center">
+                    <span
+                      className="material-symbols-outlined text-display-lg-mobile text-success"
+                      style={{ fontVariationSettings: "'FILL' 1" }}
+                      aria-hidden="true"
+                    >
+                      check_circle
+                    </span>
+                  </div>
+                  <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-blue-tint text-success border border-ink rounded-full font-bold">
+                    IMPOSTER SPOTTED!
+                  </span>
+                  <h2 className="font-pixel text-headline-lg-mobile text-light-primary">
+                    +{myAnswer.pointsAwarded} PTS
+                  </h2>
                 </>
               ) : (
                 <>
-                  <XCircle size={46} className="mx-auto text-rose-400" />
-                  <div className="font-mono text-xs uppercase tracking-widest text-rose-300">
-                    {myAnswer ? 'Fooled by the Imposter!' : 'No Answer Submitted'}
+                  <div className="w-16 h-16 rounded-md border-2 border-ink bg-pink-tint flex items-center justify-center">
+                    <span
+                      className="material-symbols-outlined text-display-lg-mobile text-light-error"
+                      style={{ fontVariationSettings: "'FILL' 1" }}
+                      aria-hidden="true"
+                    >
+                      cancel
+                    </span>
                   </div>
-                  <h2 className="font-display text-2xl font-bold text-white">+0 PTS</h2>
+                  <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-pink-tint text-light-error border border-ink rounded-full font-bold">
+                    {myAnswer ? 'FOOLED BY THE IMPOSTER!' : 'NO ANSWER SUBMITTED'}
+                  </span>
+                  <h2 className="font-pixel text-title-lg text-light-on-surface">+0 PTS</h2>
                 </>
               )}
 
-              <div className="pt-2 border-t border-white/10 text-sm text-slate-200">
-                Correct Answer:{' '}
-                <span className="font-mono font-bold text-cyan-300">
-                  {activeQ.correctSlot === 'AI'
-                    ? 'AI IMPOSTER'
-                    : activeQ.correctSlot === 'HUMAN'
-                    ? 'HUMAN ART'
-                    : `IMAGE ${activeQ.correctSlot}`}
+              <div className="w-full p-gutter-sm bg-light-surface-container border-2 border-ink rounded-md flex flex-col gap-gutter-xs">
+                <div className="font-mono text-label-sm text-light-on-surface">
+                  CORRECT ANSWER:{' '}
+                  <strong className="text-light-primary">{choiceLabel(activeQ.correctSlot)}</strong>
+                </div>
+                {activeQ.explanation && (
+                  <p className="font-body text-body-md text-light-on-surface-variant">{activeQ.explanation}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-gutter-sm w-full">
+                <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md">
+                  <div className="font-mono text-label-sm text-light-on-surface-variant">STANDING</div>
+                  <div className="font-pixel text-title-md text-light-on-secondary-container mt-1">
+                    #{myRank}
+                  </div>
+                </div>
+                <div className="p-gutter-sm bg-blue-tint border-2 border-ink rounded-md">
+                  <div className="font-mono text-label-sm text-light-on-surface-variant">TOTAL SCORE</div>
+                  <div className="font-pixel text-title-md text-light-primary mt-1 tabular-nums">
+                    {myDisplayScore}
+                  </div>
+                </div>
+              </div>
+            </article>
+          </section>
+        )}
+
+        {/* LEADERBOARD PHASE */}
+        {phase === 'LEADERBOARD' && (
+          <section aria-labelledby="lb-heading">
+            <article className="w-full p-gutter-md bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <h1 id="lb-heading" className="font-pixel text-body-md text-light-on-surface">
+                  LIVE STANDINGS
+                </h1>
+                <span className="font-mono text-label-sm px-gutter-sm py-0.5 bg-pink-tint text-light-on-secondary-container border border-ink rounded-full">
+                  TOP {finalistCount} CUT
                 </span>
               </div>
-              {activeQ.explanation && <p className="text-xs text-slate-300">{activeQ.explanation}</p>}
-            </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-4 flex items-center justify-between">
-              <div>
-                <div className="text-xs font-mono text-slate-400">CURRENT STANDING</div>
-                <div className="font-display text-xl font-bold text-white">Rank #{myRank}</div>
-              </div>
-              <div className="text-right">
-                <div className="text-xs font-mono text-slate-400">TOTAL SCORE</div>
-                <div className="font-mono text-xl font-bold text-cyan-300">{myDisplayScore} PTS</div>
-              </div>
-            </div>
-          </div>
+              <LeaderboardView
+                players={leaderboard}
+                cutoffCount={finalistCount}
+                highlightPlayerId={me.id}
+                compact
+              />
+            </article>
+          </section>
         )}
 
-        {/* LEADERBOARD */}
-        {phase === 'LEADERBOARD' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
-                <Trophy size={20} className="text-amber-400" /> Live Standings
-              </h2>
-              <span className="text-xs font-mono text-slate-400">You are #{myRank}</span>
-            </div>
-            <LeaderboardView
-              players={gameState?.leaderboard || []}
-              highlightPlayerId={me.id}
-              compact
-            />
-          </div>
-        )}
-
-        {/* QUALIFICATION (TOP 4 / 5) */}
+        {/* QUALIFICATION PHASE (TOP 4 / 5) */}
         {phase === 'QUALIFICATION' && (
-          <div className="space-y-5">
-            <div
-              className={`rounded-3xl border-2 p-7 text-center space-y-3 ${
-                me.qualifiedForFinale
-                  ? 'border-amber-400 bg-gradient-to-b from-amber-500/20 to-slate-950'
-                  : 'border-slate-700 bg-slate-950/90'
-              }`}
-            >
-              {me.qualifiedForFinale ? (
-                <>
-                  <Crown size={46} className="mx-auto text-amber-400" />
-                  <div className="text-xs font-mono uppercase tracking-[0.2em] text-amber-300">
-                    TOP {gameState?.settings?.finalistCount} QUALIFIER
-                  </div>
-                  <h2 className="font-display text-3xl font-bold text-white">YOU MADE THE FINALE!</h2>
-                  <p className="text-sm text-slate-300">
-                    Get ready for Round 4: 30 seconds per image. Trust your instincts!
-                  </p>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck size={42} className="mx-auto text-slate-500" />
-                  <h2 className="font-display text-2xl font-bold text-white">Mission Complete</h2>
-                  <p className="text-sm text-slate-400">
-                    You finished #{myRank}. The Top {gameState?.settings?.finalistCount} agents advance to the 30-second Finale!
-                  </p>
-                </>
-              )}
-            </div>
+          <section aria-labelledby="scoreboard-heading">
+            <article className="w-full p-gutter-md bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <h1 id="scoreboard-heading" className="font-pixel text-body-md text-light-on-surface tracking-tight">
+                  TOP {finalistCount} QUALIFY
+                </h1>
+                <span className="shrink-0 font-mono text-label-sm px-gutter-sm py-0.5 bg-pink-tint text-light-on-secondary-container border border-ink rounded-full">
+                  FINALE CUTOFF
+                </span>
+              </div>
 
-            <LeaderboardView
-              players={gameState?.leaderboard || []}
-              cutoffCount={gameState?.settings?.finalistCount}
-              highlightPlayerId={me.id}
-              showQualificationBadges
-              compact
-            />
-          </div>
+              {/* Eligibility Banner */}
+              <div
+                className={`p-gutter-sm border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm ${
+                  me.qualifiedForFinale ? 'bg-blue-tint text-light-primary' : 'bg-pink-tint text-light-on-secondary-container'
+                }`}
+              >
+                <div className="flex items-center gap-gutter-xs min-w-0">
+                  <span
+                    className="material-symbols-outlined text-title-md shrink-0"
+                    style={{ fontVariationSettings: "'FILL' 1" }}
+                    aria-hidden="true"
+                  >
+                    {me.qualifiedForFinale ? 'verified' : 'visibility'}
+                  </span>
+                  <span className="font-body text-label-lg truncate">
+                    {me.qualifiedForFinale
+                      ? 'You Qualified for the Finale!'
+                      : `Finished #${myRank} — Watch Finale!`}
+                  </span>
+                </div>
+                <span className="font-mono text-label-sm shrink-0">TOP {finalistCount}</span>
+              </div>
+
+              <LeaderboardView
+                players={leaderboard}
+                cutoffCount={finalistCount}
+                cutoffLabel="CUTOFF LINE"
+                highlightPlayerId={me.id}
+                showQualificationBadges
+                compact
+              />
+
+              <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md flex items-center justify-center gap-gutter-xs text-center">
+                <span className="material-symbols-outlined text-title-md text-light-on-secondary-container shrink-0" aria-hidden="true">
+                  hourglass_top
+                </span>
+                <span className="font-mono text-label-sm text-light-on-secondary-container">
+                  WAITING FOR ADMIN TO START 30s FINALE
+                </span>
+              </div>
+            </article>
+          </section>
         )}
 
-        {/* FINALE PODIUM */}
+        {/* FINALE PODIUM (SESSION COMPLETE DONE!) */}
         {phase === 'FINALE_PODIUM' && (
-          <div className="space-y-6">
-            <div className="text-center space-y-1">
-              <div className="text-xs font-mono uppercase tracking-[0.25em] text-amber-300">MISSION COMPLETE</div>
-              <h2 className="font-display text-3xl font-bold text-white">FINAL WINNERS</h2>
+          <section aria-label="Session summary" className="flex flex-col items-center gap-gutter-md">
+            <div className="round-float mix-blend-multiply flex items-center justify-center">
+              <img
+                src={DONE_HERO_IMG}
+                alt="Pixel hero winking and giving a big thumbs up"
+                className="w-48 h-48 object-contain"
+              />
             </div>
-            <PodiumView finalists={gameState?.leaderboard || []} />
-          </div>
+
+            <div className="round-float glass-pixel-badge rounded-sm px-gutter-xl py-gutter-sm inline-flex items-center justify-center">
+              <h1 className="font-pixel text-headline-lg-mobile pixel-title-glow tracking-wider whitespace-nowrap">
+                DONE!
+              </h1>
+            </div>
+
+            <article className="w-full p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col items-center text-center gap-gutter-md">
+              <div className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-pink-tint border-2 border-ink rounded-full">
+                <span className="font-pixel text-label-sm text-light-on-secondary-container">
+                  SESSION COMPLETE
+                </span>
+              </div>
+
+              <p className="font-body text-body-lg text-light-on-surface">
+                Thanks for playing AI Imposter! Look up at the Big Screen for the final Winners Podium.
+              </p>
+
+              <div className="w-full p-gutter-sm bg-blue-tint border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-xs min-w-0">
+                  <AvatarBadge avatarId={me.avatar} size="xs" />
+                  <span className="font-body text-label-lg text-light-primary truncate">{me.name}</span>
+                </div>
+                <span className="font-mono text-label-sm text-light-primary tabular-nums shrink-0">
+                  #{myRank} • {myDisplayScore} PTS
+                </span>
+              </div>
+            </article>
+
+            <div className="w-full">
+              <PodiumView finalists={leaderboard} compact />
+            </div>
+          </section>
         )}
       </main>
+
+      <ImageLightbox
+        open={lightbox.open}
+        src={lightbox.src}
+        caption={lightbox.caption}
+        onClose={() => setLightbox({ open: false, src: '', caption: '' })}
+      />
     </div>
   );
 }

@@ -5,46 +5,174 @@
 @layer base {
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #070a12;
-    color: #f1f5f9;
+    background-color: #ffecf0;
+    color: #1a1b21;
     overflow-x: hidden;
   }
 
-  h1, h2, h3, .font-display {
-    font-family: 'Space Grotesk', system-ui, sans-serif;
-  }
-
   .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'Share Tech Mono', monospace;
   }
 }
 
-.cyber-grid {
-  background-image:
-    linear-gradient(to right, rgba(0, 240, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 240, 255, 0.04) 1px, transparent 1px);
-  background-size: 44px 44px;
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
 }
 
-.scanlines {
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(255, 255, 255, 0.015),
-    rgba(255, 255, 255, 0.015) 1px,
-    transparent 1px,
-    transparent 3px
-  );
+.arcade-shadow {
+  box-shadow: 4px 4px 0px #1a1b21;
 }
 
-@keyframes pulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 18px rgba(0, 240, 255, 0.25);
+.arcade-shadow-sm {
+  box-shadow: 2px 2px 0px #1a1b21;
+}
+
+.font-pixel {
+  font-family: 'Press Start 2P', monospace;
+}
+
+.glass-pixel-badge {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 236, 240, 0.54) 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 8px 20px rgba(254, 151, 185, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(254, 151, 185, 0.4);
+}
+
+.pixel-title-glow {
+  color: #1a1b21;
+  text-shadow:
+    0px 3px 0px #fe97b9,
+    0px 0px 14px rgba(254, 151, 185, 0.9),
+    1px 1px 0px #ffffff;
+}
+
+.selected-arcade-border {
+  border-color: #964261 !important;
+  box-shadow:
+    0 0 14px rgba(254, 151, 185, 0.95),
+    2px 2px 0px #1a1b21;
+}
+
+@keyframes roundFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
   }
   50% {
-    box-shadow: 0 0 34px rgba(0, 240, 255, 0.55);
+    transform: translateY(-5px);
   }
 }
 
-.glow-cyan {
-  animation: pulseGlow 2.4s ease-in-out infinite;
+.round-float {
+  animation: roundFloat 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes heroFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.hero-float {
+  animation: heroFloat 2.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes dotJump {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0px);
+  }
+  30% {
+    transform: translateY(-10px);
+  }
+}
+
+.dot-jump-1 {
+  animation: dotJump 1.1s ease-in-out infinite 0s;
+}
+.dot-jump-2 {
+  animation: dotJump 1.1s ease-in-out infinite 0.18s;
+}
+.dot-jump-3 {
+  animation: dotJump 1.1s ease-in-out infinite 0.36s;
+}
+
+@keyframes bgSlideSlow {
+  0% {
+    background-position: 0 0, 0px 0px;
+  }
+  100% {
+    background-position: 0 0, 320px 320px;
+  }
+}
+
+.pixel-heart-bg {
+  background-color: #ffecf0;
+  background-image:
+    linear-gradient(rgba(255, 236, 240, 0.45), rgba(255, 236, 240, 0.45)),
+    url('./assets/pixel-hearts-bg.png');
+  background-size: cover, 320px 320px;
+  background-repeat: no-repeat, repeat;
+  animation: bgSlideSlow 36s linear infinite;
+}
+
+@keyframes charBgSlideSlow {
+  0% {
+    background-position: 0 0, 0px 0px;
+  }
+  100% {
+    background-position: 0 0, 88px 88px;
+  }
+}
+
+.pixel-char-bg {
+  background-color: #ffecf0;
+  background-size: cover, 88px 88px;
+  background-repeat: no-repeat, repeat;
+  animation: charBgSlideSlow 20s linear infinite;
+}
+
+.hero-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.hero-scroll::-webkit-scrollbar-track {
+  background: #ededf5;
+  border: 1px solid #1a1b21;
+  border-radius: 9999px;
+}
+.hero-scroll::-webkit-scrollbar-thumb {
+  background: #004bc3;
+  border: 1px solid #1a1b21;
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-heart-bg,
+  .pixel-char-bg,
+  .round-float,
+  .hero-float,
+  .dot-jump-1,
+  .dot-jump-2,
+  .dot-jump-3 {
+    animation: none;
+  }
 }

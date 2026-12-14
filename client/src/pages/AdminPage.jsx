@@ -1,23 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import {
-  CheckCircle2,
-  Crown,
-  ExternalLink,
-  Eye,
-  KeyRound,
-  Layers,
-  Lock,
-  Play,
-  Plus,
-  RotateCcw,
-  Settings,
-  Shuffle,
-  Sliders,
-  Trash2,
-  Trophy,
-  Upload,
-  Users,
-} from 'lucide-react';
 import { socket, useServerCountdown } from '../socket';
 import { CountdownRing } from '../components/CountdownRing';
 import { LeaderboardView } from '../components/LeaderboardView';
@@ -105,7 +86,6 @@ export default function AdminPage() {
     });
   };
 
-  // Upload image helper
   const uploadSingleImage = async (file) => {
     const fd = new FormData();
     fd.append('images', file);
@@ -228,90 +208,127 @@ export default function AdminPage() {
   // --- Admin Login Gate ---
   if (!authed) {
     return (
-      <div className="min-h-screen cyber-grid flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-950/90 p-7 space-y-5">
-          <div className="text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center mx-auto text-cyan-300">
-              <KeyRound size={24} />
-            </div>
-            <h1 className="font-display text-2xl font-bold text-white">Host Admin Console</h1>
-            <p className="text-xs text-slate-400">
-              Enter your Admin PIN (default: <code className="text-cyan-300">admin123</code>)
-            </p>
+      <div className="min-h-screen w-full pixel-heart-bg flex items-center justify-center p-gutter-lg">
+        <div className="w-full max-w-sm flex flex-col items-center gap-gutter-md">
+          <div className="round-float glass-pixel-badge rounded-sm px-gutter-lg py-gutter-xs">
+            <span className="font-pixel text-title-md pixel-title-glow">ADMIN CONSOLE</span>
           </div>
-          <form onSubmit={handleLogin} className="space-y-4">
-            <input
-              type="password"
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Admin PIN"
-              className="w-full rounded-xl bg-slate-900 border border-slate-700 px-4 py-3 text-white focus:outline-none focus:border-cyan-400"
-              autoFocus
-            />
-            {authError && <p className="text-xs text-rose-400">{authError}</p>}
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display font-bold py-3 transition"
-            >
-              Unlock Console
-            </button>
-          </form>
+
+          <div className="w-full p-gutter-xl bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+            <div className="text-center flex flex-col items-center gap-gutter-xs">
+              <div className="w-12 h-12 rounded-md bg-pink-tint border-2 border-ink flex items-center justify-center text-light-on-secondary-container">
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                  key
+                </span>
+              </div>
+              <h1 className="font-pixel text-body-md text-light-on-surface mt-1">HOST ACCESS GATE</h1>
+              <p className="font-mono text-label-sm text-light-on-surface-variant">
+                ENTER ADMIN PIN (DEFAULT: <strong className="text-light-primary">admin123</strong>)
+              </p>
+            </div>
+
+            <form onSubmit={handleLogin} className="flex flex-col gap-gutter-sm">
+              <input
+                type="password"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Admin PIN..."
+                autoFocus
+                className="w-full px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-body-lg focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary"
+              />
+              {authError && <p className="font-mono text-label-sm text-light-error">{authError}</p>}
+              <button
+                type="submit"
+                className="w-full px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer transition-transform duration-state-change hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
+              >
+                Unlock Console
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     );
   }
 
   if (!adminState) {
-    return <div className="min-h-screen cyber-grid flex items-center justify-center text-cyan-300 font-mono">Loading Admin State...</div>;
+    return (
+      <div className="min-h-screen w-full pixel-heart-bg flex items-center justify-center p-gutter-xl">
+        <div className="round-float glass-pixel-badge rounded-sm px-gutter-xl py-gutter-md">
+          <span className="font-pixel text-title-md pixel-title-glow">LOADING ADMIN STATE...</span>
+        </div>
+      </div>
+    );
   }
 
-  const { phase, currentRound, activeQuestion, leaderboard, questions, completedQuestionIds, settings, adminLiveStats } =
-    adminState;
+  const {
+    phase,
+    currentRound,
+    activeQuestion,
+    leaderboard,
+    questions,
+    completedQuestionIds,
+    settings,
+    adminLiveStats,
+  } = adminState;
+
   const roundQuestions = (questions || []).filter((q) => Number(q.round) === selectedRound);
   const completedSet = new Set(completedQuestionIds || []);
+  const finalistCount = settings.finalistCount || 5;
+
+  const activePreviewUrl = activeQuestion
+    ? activeQuestion.type === 'binary'
+      ? activeQuestion.imageUrl
+      : activeQuestion.options?.[0]?.url
+    : null;
 
   return (
-    <div className="min-h-screen cyber-grid flex flex-col">
+    <div className="min-h-screen w-full pixel-heart-bg py-gutter-lg">
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 border border-cyan-400/50 px-4 py-3 text-sm text-cyan-200 shadow-2xl">
+        <div className="fixed bottom-5 right-5 z-50 px-gutter-md py-gutter-sm bg-light-surface-bright border-2 border-ink rounded-md arcade-shadow font-mono text-label-sm text-light-primary">
           {toast}
         </div>
       )}
 
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 backdrop-blur-md px-5 py-3.5">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="font-display font-bold text-lg text-white">
-              AI <span className="text-rose-400">IMPOSTER</span>{' '}
-              <span className="text-xs font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 px-2 py-0.5 rounded-md ml-1">
-                ADMIN
+      <main className="w-full max-w-[1280px] mx-auto px-gutter-xl flex flex-col gap-gutter-lg">
+        {/* Top Admin Header */}
+        <header className="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <div className="round-float glass-pixel-badge rounded-sm px-gutter-md py-gutter-xs inline-flex items-center justify-center">
+              <span className="font-pixel text-title-md pixel-title-glow whitespace-nowrap">
+                ADMIN CONSOLE
               </span>
+            </div>
+            <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-light-surface-bright text-light-primary border-2 border-ink rounded-full arcade-shadow-sm tabular-nums">
+              {adminState.connectedPlayers} / {adminState.totalPlayers} PLAYERS JOINED
             </span>
-            <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-amber-300">
+            <span className="font-mono text-label-sm px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm">
               PHASE: {phase}
-            </span>
-            <span className="text-xs font-mono text-slate-400 flex items-center gap-1.5">
-              <Users size={14} className="text-cyan-400" /> {adminState.connectedPlayers}/{adminState.totalPlayers} Agents
             </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex rounded-xl bg-slate-900 border border-slate-800 p-1">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            {/* Console Tabs */}
+            <div className="inline-flex rounded-md bg-light-surface-bright border-2 border-ink p-1 arcade-shadow-sm gap-1">
               {[
-                { id: 'live', label: 'Live Control', Icon: Play },
-                { id: 'questions', label: 'Questions & Pics', Icon: Layers },
-                { id: 'settings', label: 'Settings', Icon: Settings },
-              ].map(({ id, label, Icon }) => (
+                { id: 'live', label: 'Live Control', icon: 'play_circle' },
+                { id: 'questions', label: 'Questions & Pics', icon: 'collections' },
+                { id: 'settings', label: 'Settings', icon: 'tune' },
+              ].map(({ id, label, icon }) => (
                 <button
                   key={id}
+                  type="button"
                   onClick={() => setTab(id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                    tab === id ? 'bg-cyan-400 text-slate-950 font-bold' : 'text-slate-300 hover:text-white'
+                  className={`inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-sm font-body text-label-lg transition ${
+                    tab === id
+                      ? 'bg-light-primary text-light-on-primary border border-ink'
+                      : 'text-light-on-surface hover:bg-pink-tint'
                   }`}
                 >
-                  <Icon size={14} /> {label}
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                    {icon}
+                  </span>
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -320,386 +337,588 @@ export default function AdminPage() {
               href="/screen"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 text-xs font-semibold transition"
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:bg-pink-tint hover:-translate-y-0.5"
             >
-              <ExternalLink size={14} /> Open Big Screen
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                cast
+              </span>
+              Open Projector Window
             </a>
+
             <a
               href="/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold transition"
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg transition-transform duration-state-change hover:-translate-y-0.5"
             >
-              <ExternalLink size={14} /> Player View
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                smartphone
+              </span>
+              Player View
             </a>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-5">
-        {/* TAB 1: LIVE CONTROL & DYNAMIC LEADERBOARD */}
+        {/* Round Stage Switcher & Quick Controls */}
+        <nav aria-label="Game round stages" className="flex flex-wrap items-center gap-gutter-sm">
+          {[1, 2, 3].map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => {
+                setTab('live');
+                setSelectedRound(r);
+              }}
+              className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
+                selectedRound === r && currentRound === r
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
+              }`}
+            >
+              ROUND {r} ({adminState.roundCompleted[r]}/{adminState.roundTotals[r]})
+            </button>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => emitAdmin('admin:show_leaderboard', {}, 'Showing Leaderboard on Big Screen')}
+            className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
+              phase === 'LEADERBOARD'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
+            }`}
+          >
+            LIVE SCOREBOARD
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              emitAdmin('admin:qualify_finalists', { count: finalistCount }, `Top ${finalistCount} Finalists locked!`);
+              setSelectedRound(4);
+            }}
+            className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
+              phase === 'QUALIFICATION'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
+            }`}
+          >
+            TOP {finalistCount} QUALIFIERS
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTab('live');
+              setSelectedRound(4);
+            }}
+            className={`px-gutter-md py-gutter-xs border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer transition ${
+              selectedRound === 4 || currentRound === 4
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface-bright text-light-on-surface hover:bg-pink-tint'
+            }`}
+          >
+            30s FINALE ({adminState.roundCompleted[4]}/{adminState.roundTotals[4]})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => emitAdmin('admin:show_podium', {}, 'Championship Podium displayed!')}
+            className="px-gutter-md py-gutter-xs bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-full arcade-shadow-sm font-mono text-label-sm cursor-pointer hover:bg-light-primary hover:text-light-on-primary transition"
+          >
+            END SESSION (PODIUM!)
+          </button>
+        </nav>
+
+        {/* TAB 1: LIVE CONTROL */}
         {tab === 'live' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left 7 Cols: Stage & Round Control */}
-            <div className="lg:col-span-7 space-y-5">
-              {/* Active Question Monitor */}
-              <div className="rounded-3xl border border-slate-800 bg-slate-950/85 p-5 space-y-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs font-mono uppercase tracking-widest text-cyan-400">
-                      STAGE MONITOR • ROUND {currentRound}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+            {/* Left 7 Cols */}
+            <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
+              {/* Live Question Control */}
+              <section aria-labelledby="active-question-heading">
+                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <div>
+                      <h1 id="active-question-heading" className="font-pixel text-body-md text-light-on-surface">
+                        LIVE QUESTION CONTROL
+                      </h1>
+                      <p className="font-body text-body-md text-light-on-surface-variant mt-1">
+                        {activeQuestion ? activeQuestion.prompt : 'No Question Active — Launch one from Round Deck below.'}
+                      </p>
                     </div>
-                    <h2 className="font-display text-xl font-bold text-white mt-0.5">
-                      {activeQuestion ? activeQuestion.prompt : 'No Question Active'}
-                    </h2>
+                    <div className="flex items-center gap-gutter-sm shrink-0">
+                      <span className="font-mono text-label-sm px-gutter-sm py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full tabular-nums">
+                        R{currentRound} • {phase}
+                      </span>
+                      {phase === 'QUESTION' && (
+                        <CountdownRing
+                          remainingSec={remainingSec}
+                          totalSec={adminState.questionDurationSec}
+                          timerExpired={adminState.timerExpired}
+                          size={68}
+                        />
+                      )}
+                    </div>
                   </div>
-                  {phase === 'QUESTION' && (
-                    <CountdownRing
-                      remainingSec={remainingSec}
-                      totalSec={adminState.questionDurationSec}
-                      timerExpired={adminState.timerExpired}
-                      size={74}
-                    />
-                  )}
-                </div>
 
-                {activeQuestion && (phase === 'QUESTION' || phase === 'REVEAL') && (
-                  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-slate-300">
-                        Submissions: <strong className="text-cyan-300">{adminState.answeredCount}</strong> /{' '}
-                        {adminState.eligibleCount}
-                      </span>
-                      <span className="text-amber-300">
-                        SECRET ANSWER: <strong>{adminLiveStats?.correctSlot}</strong>
-                      </span>
+                  {activeQuestion && (phase === 'QUESTION' || phase === 'REVEAL') && (
+                    <div className="grid grid-cols-12 gap-gutter-md items-center">
+                      <div className="col-span-12 sm:col-span-5 rounded-md border-2 border-ink overflow-hidden bg-light-surface-container">
+                        {activeQuestion.type === 'binary' && activePreviewUrl ? (
+                          <img
+                            src={activePreviewUrl}
+                            alt="Current mystery artwork"
+                            className="w-full aspect-square object-cover"
+                          />
+                        ) : (
+                          <div className="grid grid-cols-2 gap-1 p-1">
+                            {activeQuestion.options.map((opt) => (
+                              <div key={opt.slot} className="relative">
+                                <img
+                                  src={opt.url}
+                                  alt={`Option ${opt.slot}`}
+                                  className={`w-full aspect-square object-cover rounded-sm border ${
+                                    opt.slot === adminLiveStats?.correctSlot
+                                      ? 'border-light-error ring-2 ring-light-secondary-container'
+                                      : 'border-ink'
+                                  }`}
+                                />
+                                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-sm bg-light-surface-bright border border-ink font-pixel text-[9px] text-ink">
+                                  {opt.slot}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-12 sm:col-span-7 flex flex-col gap-gutter-sm">
+                        <div className="p-gutter-sm bg-pink-tint border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm">
+                          <span className="font-mono text-label-sm text-light-on-secondary-container">
+                            ADMIN ANSWER KEY
+                          </span>
+                          <span className="font-pixel text-label-sm text-light-on-secondary-container">
+                            {adminLiveStats?.correctSlot === 'AI'
+                              ? 'AI IMPOSTER'
+                              : adminLiveStats?.correctSlot === 'HUMAN'
+                              ? 'HUMAN ART'
+                              : `IMAGE ${adminLiveStats?.correctSlot}`}
+                          </span>
+                        </div>
+
+                        <div className="p-gutter-sm bg-light-surface-container border-2 border-ink rounded-md flex items-center justify-between gap-gutter-sm">
+                          <span className="font-body text-body-md text-light-on-surface">Locked Answers</span>
+                          <span className="font-mono text-label-sm text-light-primary tabular-nums font-bold">
+                            {adminState.answeredCount} / {adminState.eligibleCount}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-xs">
+                          {activeQuestion.options.map((opt) => (
+                            <div
+                              key={opt.slot}
+                              className={`p-gutter-xs rounded-sm border text-center font-mono text-[11px] ${
+                                opt.slot === adminLiveStats?.correctSlot
+                                  ? 'border-success bg-blue-tint text-success font-bold'
+                                  : 'border-ink bg-light-surface-bright text-light-on-surface'
+                              }`}
+                            >
+                              <div>{opt.slot}</div>
+                              <div>{adminLiveStats?.voteCounts?.[opt.slot] || 0} votes</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     </div>
+                  )}
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {activeQuestion.options.map((opt) => (
-                        <div
-                          key={opt.slot}
-                          className={`rounded-xl border px-3 py-2 text-xs font-mono ${
-                            opt.slot === adminLiveStats?.correctSlot
-                              ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200'
-                              : 'border-slate-800 bg-slate-950 text-slate-300'
+                  {/* Primary Stage Action Bar */}
+                  <div className="flex flex-wrap gap-gutter-sm pt-gutter-xs">
+                    {phase === 'QUESTION' && !adminState.timerExpired && (
+                      <button
+                        type="button"
+                        onClick={() => emitAdmin('admin:force_expire_timer', {}, 'Timer locked')}
+                        className="px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
+                      >
+                        Lock Timer Early
+                      </button>
+                    )}
+
+                    {phase === 'QUESTION' && (
+                      <button
+                        type="button"
+                        onClick={() => emitAdmin('admin:reveal', {}, 'Answer revealed & scores updated!')}
+                        className="px-gutter-md py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
+                      >
+                        Reveal Answer &amp; Score
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        emitAdmin(
+                          'admin:next_question',
+                          { round: selectedRound },
+                          `Launched next Round ${selectedRound} question!`
+                        )
+                      }
+                      className="px-gutter-md py-gutter-sm bg-light-surface-bright text-light-on-surface border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:bg-pink-tint hover:-translate-y-0.5 transition-transform"
+                    >
+                      Next Question →
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => emitAdmin('admin:show_leaderboard', {}, 'Showing leaderboard on Big Screen')}
+                      className="px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
+                    >
+                      Show Leaderboard
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => emitAdmin('admin:return_lobby', {}, 'Returned to Lobby')}
+                      className="px-gutter-md py-gutter-sm bg-light-surface-container text-light-on-surface border-2 border-ink rounded-md font-mono text-label-sm cursor-pointer hover:bg-pink-tint"
+                    >
+                      LOBBY
+                    </button>
+                  </div>
+                </article>
+              </section>
+
+              {/* Round Deck */}
+              <section aria-labelledby="round-deck-heading">
+                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <h2 id="round-deck-heading" className="font-pixel text-body-md text-light-on-surface">
+                      ROUND DECK
+                    </h2>
+                    <div className="flex gap-gutter-xs">
+                      {[1, 2, 3, 4].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setSelectedRound(r)}
+                          className={`px-gutter-sm py-1 rounded-sm font-mono text-label-sm font-bold border-2 border-ink transition ${
+                            selectedRound === r
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'bg-light-surface-container text-light-on-surface hover:bg-pink-tint'
                           }`}
                         >
-                          <div className="font-bold">{opt.slot}</div>
-                          <div>{adminLiveStats?.voteCounts?.[opt.slot] || 0} votes</div>
-                        </div>
+                          R{r} ({adminState.roundCompleted[r]}/{adminState.roundTotals[r]})
+                        </button>
                       ))}
                     </div>
                   </div>
-                )}
 
-                {/* Primary Stage Action Bar */}
-                <div className="flex flex-wrap gap-2.5 pt-1">
-                  {phase === 'QUESTION' && !adminState.timerExpired && (
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm bg-blue-tint border-2 border-ink rounded-md">
+                    <span className="font-body text-body-md text-light-primary font-medium">
+                      {selectedRound === 1 && 'Round 1: 1 Picture — AI Imposter or Human Art'}
+                      {selectedRound === 2 && 'Round 2: 2 Pictures — Spot the AI Imposter (Slots auto-shuffled)'}
+                      {selectedRound === 3 && 'Round 3: 4 Pictures — Spot the AI Imposter (Slots auto-shuffled)'}
+                      {selectedRound === 4 && 'Round 4 (FINALE): Top Finalists only — Under 30 Seconds!'}
+                    </span>
                     <button
-                      onClick={() => emitAdmin('admin:force_expire_timer', {}, 'Timer locked')}
-                      className="px-4 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 hover:bg-amber-500/30 text-xs font-bold flex items-center gap-1.5"
+                      type="button"
+                      onClick={() =>
+                        emitAdmin(
+                          'admin:next_question',
+                          { round: selectedRound },
+                          `Launched next Round ${selectedRound} question!`
+                        )
+                      }
+                      className="px-gutter-md py-gutter-xs bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg shrink-0"
                     >
-                      <Lock size={14} /> Lock Timer Early
+                      Launch Next R{selectedRound} Q
                     </button>
-                  )}
-
-                  {phase === 'QUESTION' && (
-                    <button
-                      onClick={() => emitAdmin('admin:reveal', {}, 'Answer revealed & scores updated!')}
-                      className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-500/20"
-                    >
-                      <Eye size={14} /> Reveal Answer & Score
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => emitAdmin('admin:show_leaderboard', {}, 'Showing leaderboard on Big Screen')}
-                    className="px-4 py-2.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <Trophy size={14} /> Show Leaderboard
-                  </button>
-
-                  <button
-                    onClick={() => emitAdmin('admin:return_lobby', {}, 'Returned to Lobby')}
-                    className="px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold"
-                  >
-                    Lobby
-                  </button>
-                </div>
-              </div>
-
-              {/* Round Progression & Question Launcher */}
-              <div className="rounded-3xl border border-slate-800 bg-slate-950/85 p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-display text-lg font-bold text-white">Round Deck</h3>
-                  <div className="flex gap-1.5">
-                    {[1, 2, 3, 4].map((r) => (
-                      <button
-                        key={r}
-                        onClick={() => setSelectedRound(r)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold border transition ${
-                          selectedRound === r
-                            ? r === 4
-                              ? 'bg-amber-400 text-slate-950 border-amber-300'
-                              : 'bg-cyan-400 text-slate-950 border-cyan-300'
-                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        R{r} ({adminState.roundCompleted[r]}/{adminState.roundTotals[r]})
-                      </button>
-                    ))}
                   </div>
-                </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900/70 border border-slate-800 p-3.5">
-                  <div className="text-xs text-slate-300">
-                    {selectedRound === 1 && 'Round 1: 1 Picture — AI Imposter or Human Art'}
-                    {selectedRound === 2 && 'Round 2: 2 Pictures — Spot the AI Imposter (Slots auto-shuffled)'}
-                    {selectedRound === 3 && 'Round 3: 4 Pictures — Spot the AI Imposter (Slots auto-shuffled)'}
-                    {selectedRound === 4 && 'Round 4 (FINALE): Top Finalists only — Under 30 Seconds!'}
-                  </div>
-                  <button
-                    onClick={() =>
-                      emitAdmin('admin:next_question', { round: selectedRound }, `Launched next Round ${selectedRound} question!`)
-                    }
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 font-display font-bold text-xs flex items-center gap-1.5 shrink-0"
-                  >
-                    <Play size={14} /> Launch Next R{selectedRound} Q
-                  </button>
-                </div>
-
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                  {roundQuestions.length === 0 ? (
-                    <div className="text-xs text-slate-500 py-4 text-center">
-                      No questions in Round {selectedRound}. Add images in the Questions &amp; Pics tab.
-                    </div>
-                  ) : (
-                    roundQuestions.map((q, idx) => {
-                      const done = completedSet.has(q.id);
-                      const isCurrent = activeQuestion?.id === q.id;
-                      return (
-                        <div
-                          key={q.id}
-                          className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${
-                            isCurrent
-                              ? 'border-cyan-400 bg-cyan-500/10'
-                              : 'border-slate-800 bg-slate-900/60'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-xs text-slate-400">#{idx + 1}</span>
-                              <span className="font-semibold text-sm text-white truncate">{q.title}</span>
+                  <div className="flex flex-col gap-gutter-xs max-h-64 overflow-y-auto pr-1">
+                    {roundQuestions.length === 0 ? (
+                      <div className="font-mono text-label-sm text-light-on-surface-variant py-4 text-center">
+                        NO QUESTIONS IN ROUND {selectedRound}. ADD IN QUESTIONS &amp; PICS TAB.
+                      </div>
+                    ) : (
+                      roundQuestions.map((q, idx) => {
+                        const done = completedSet.has(q.id);
+                        const isCurrent = activeQuestion?.id === q.id;
+                        return (
+                          <div
+                            key={q.id}
+                            className={`flex items-center justify-between gap-gutter-sm rounded-md border-2 px-gutter-md py-gutter-xs ${
+                              isCurrent
+                                ? 'border-light-primary bg-blue-tint'
+                                : 'border-ink bg-light-surface-bright'
+                            }`}
+                          >
+                            <div className="flex items-center gap-gutter-xs min-w-0">
+                              <span className="font-mono text-label-sm text-light-on-surface-variant">
+                                #{idx + 1}
+                              </span>
+                              <span className="font-body font-semibold text-body-md text-light-on-surface truncate">
+                                {q.title}
+                              </span>
                               {done && (
-                                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-pink-tint text-success border border-ink">
                                   PLAYED
                                 </span>
                               )}
                             </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                emitAdmin('admin:start_question', { questionId: q.id }, `Started ${q.title}`)
+                              }
+                              className="px-gutter-sm py-1 rounded-sm bg-pink-tint hover:bg-light-primary hover:text-light-on-primary border border-ink font-mono text-label-sm font-bold text-light-on-secondary-container transition shrink-0"
+                            >
+                              {done ? 'REPLAY' : 'LAUNCH'}
+                            </button>
                           </div>
-                          <button
-                            onClick={() => emitAdmin('admin:start_question', { questionId: q.id }, `Started ${q.title}`)}
-                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-400 hover:text-slate-950 text-xs font-mono font-bold text-cyan-300 transition shrink-0"
-                          >
-                            {done ? 'Replay' : 'Launch'}
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Qualification & Finale Podium Milestones */}
-              <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-slate-950 to-slate-950 p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-lg font-bold text-amber-300 flex items-center gap-2">
-                    <Crown size={18} /> Finale Qualification &amp; Podium
-                  </h3>
-                  <div className="flex items-center gap-1.5 text-xs font-mono">
-                    <span className="text-slate-400">Cut:</span>
-                    {[4, 5].map((n) => (
-                      <button
-                        key={n}
-                        onClick={() =>
-                          emitAdmin('admin:update_settings', { settings: { finalistCount: n } }, `Cutoff set to Top ${n}`)
-                        }
-                        className={`px-2.5 py-1 rounded-lg border ${
-                          settings.finalistCount === n
-                            ? 'bg-amber-400 text-slate-950 border-amber-300 font-bold'
-                            : 'bg-slate-900 border-slate-700 text-slate-300'
-                        }`}
-                      >
-                        Top {n}
-                      </button>
-                    ))}
+                        );
+                      })
+                    )}
                   </div>
-                </div>
+                </article>
+              </section>
 
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    onClick={() => {
-                      emitAdmin(
-                        'admin:qualify_finalists',
-                        { count: settings.finalistCount },
-                        `Top ${settings.finalistCount} Finalists qualified!`
-                      );
-                      setSelectedRound(4);
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs flex items-center gap-1.5"
-                  >
-                    <CheckCircle2 size={15} /> 1. Lock &amp; Show Top {settings.finalistCount} Finalists
-                  </button>
+              {/* Finale Qualification & Reset */}
+              <section aria-labelledby="finale-milestones-heading">
+                <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <h2 id="finale-milestones-heading" className="font-pixel text-body-md text-light-on-surface">
+                      FINALE QUALIFICATION &amp; PODIUM
+                    </h2>
+                    <div className="flex items-center gap-gutter-xs font-mono text-label-sm">
+                      <span className="text-light-on-surface-variant">CUTOFF:</span>
+                      {[4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() =>
+                            emitAdmin(
+                              'admin:update_settings',
+                              { settings: { finalistCount: n } },
+                              `Cutoff set to Top ${n}`
+                            )
+                          }
+                          className={`px-gutter-sm py-1 rounded-sm border-2 border-ink ${
+                            finalistCount === n
+                              ? 'bg-light-primary text-light-on-primary font-bold'
+                              : 'bg-light-surface-container text-light-on-surface'
+                          }`}
+                        >
+                          TOP {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-                  <button
-                    onClick={() => emitAdmin('admin:show_podium', {}, '1st & 2nd Place Podium Displayed!')}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-rose-500 text-slate-950 font-display font-bold text-xs flex items-center gap-1.5"
-                  >
-                    <Trophy size={15} /> 2. Declare 1st &amp; 2nd Place Winners
-                  </button>
-                </div>
+                  <div className="flex flex-wrap gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        emitAdmin(
+                          'admin:qualify_finalists',
+                          { count: finalistCount },
+                          `Top ${finalistCount} Finalists qualified!`
+                        );
+                        setSelectedRound(4);
+                      }}
+                      className="px-gutter-md py-gutter-sm bg-blue-tint text-light-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
+                    >
+                      1. Lock &amp; Show Top {finalistCount} Finalists
+                    </button>
 
-                <div className="pt-3 border-t border-slate-800/80 flex flex-wrap gap-2">
-                  <button
-                    onClick={() => {
-                      if (window.confirm('Reset all scores and progress (keep player profiles)?')) {
-                        emitAdmin('admin:reset_game', { keepPlayers: true }, 'Scores reset (players kept)');
+                    <button
+                      type="button"
+                      onClick={() =>
+                        emitAdmin('admin:show_podium', {}, '1st & 2nd Place Podium Displayed!')
                       }
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1"
-                  >
-                    <RotateCcw size={13} /> Reset Scores
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (window.confirm('Remove ALL players and reset the entire game?')) {
-                        emitAdmin('admin:reset_game', { keepPlayers: false }, 'Full arena reset');
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300 hover:bg-rose-500/25 flex items-center gap-1"
-                  >
-                    <Trash2 size={13} /> Full Reset (Clear Players)
-                  </button>
-                </div>
-              </div>
+                      className="px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:-translate-y-0.5 transition-transform"
+                    >
+                      2. Declare 1st &amp; 2nd Place Winners
+                    </button>
+                  </div>
+
+                  <div className="pt-gutter-sm border-t-2 border-ink/20 flex flex-wrap gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Reset all scores and progress (keep player profiles)?')) {
+                          emitAdmin('admin:reset_game', { keepPlayers: true }, 'Scores reset (players kept)');
+                        }
+                      }}
+                      className="px-gutter-md py-gutter-xs bg-light-surface-container border-2 border-ink rounded-sm font-mono text-label-sm text-light-on-surface hover:bg-pink-tint"
+                    >
+                      RESET SCORES
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Remove ALL players and reset the entire game?')) {
+                          emitAdmin('admin:reset_game', { keepPlayers: false }, 'Full arena reset');
+                        }
+                      }}
+                      className="px-gutter-md py-gutter-xs bg-light-error-container border-2 border-ink rounded-sm font-mono text-label-sm text-light-on-error-container hover:opacity-90"
+                    >
+                      FULL RESET (CLEAR PLAYERS)
+                    </button>
+                  </div>
+                </article>
+              </section>
             </div>
 
-            {/* Right 5 Cols: Dynamic Profile Leaderboard */}
-            <div className="lg:col-span-5 rounded-3xl border border-slate-800 bg-slate-950/85 p-5 flex flex-col max-h-[82vh]">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
-                    <Trophy size={18} className="text-amber-400" /> Dynamic Leaderboard
-                  </h3>
-                  <p className="text-xs text-slate-400">Updates automatically after every question</p>
+            {/* Right 5 Cols: Live Leaderboard */}
+            <aside className="lg:col-span-5" aria-labelledby="leaderboard-heading">
+              <article className="p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-sm max-h-[82vh]">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <div>
+                    <h2 id="leaderboard-heading" className="font-pixel text-body-md text-light-on-surface">
+                      LIVE LEADERBOARD
+                    </h2>
+                    <p className="font-mono text-label-sm text-light-on-surface-variant mt-0.5">
+                      UPDATES AFTER EVERY QUESTION
+                    </p>
+                  </div>
+                  <span className="font-mono text-label-sm px-gutter-sm py-0.5 bg-blue-tint text-light-primary border border-ink rounded-full">
+                    TOP {finalistCount} ADVANCE
+                  </span>
                 </div>
-                <span className="font-mono text-xs text-cyan-300">Top {settings.finalistCount} cut</span>
-              </div>
 
-              <div className="overflow-y-auto flex-1 pr-1">
-                <LeaderboardView
-                  players={leaderboard}
-                  cutoffCount={settings.finalistCount}
-                  showQualificationBadges={phase === 'QUALIFICATION' || currentRound === 4}
-                  compact
-                  isAdmin
-                  onKickPlayer={(playerId) => emitAdmin('admin:kick_player', { playerId }, 'Agent removed')}
-                  onToggleQualify={(playerId) => emitAdmin('admin:toggle_qualify', { playerId }, 'Finalist status updated')}
-                />
-              </div>
-            </div>
+                <div className="overflow-y-auto flex-1 pr-1">
+                  <LeaderboardView
+                    players={leaderboard}
+                    cutoffCount={finalistCount}
+                    showQualificationBadges={phase === 'QUALIFICATION' || currentRound === 4}
+                    compact
+                    isAdmin
+                    onKickPlayer={(playerId) => emitAdmin('admin:kick_player', { playerId }, 'Agent removed')}
+                    onToggleQualify={(playerId) =>
+                      emitAdmin('admin:toggle_qualify', { playerId }, 'Finalist status updated')
+                    }
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRound(4);
+                    emitAdmin('admin:next_question', { round: 4 }, 'Launched 30s Finale!');
+                  }}
+                  className="w-full mt-gutter-xs px-gutter-md py-gutter-sm bg-pink-tint text-light-on-secondary-container border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer hover:bg-light-primary hover:text-light-on-primary transition"
+                >
+                  Launch 30s Finale for Top {finalistCount}
+                </button>
+              </article>
+            </aside>
           </div>
         )}
 
         {/* TAB 2: QUESTIONS & PICTURE UPLOADER */}
         {tab === 'questions' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Upload / Add Question Form */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
             <form
               onSubmit={handleCreateQuestion}
-              className="lg:col-span-5 rounded-3xl border border-slate-800 bg-slate-950/90 p-5 space-y-4 h-fit"
+              className="lg:col-span-5 p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md"
             >
-              <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
-                <Plus size={20} className="text-cyan-400" /> Add Question &amp; Pictures
+              <h2 className="font-pixel text-body-md text-light-on-surface">
+                ADD QUESTION &amp; PICTURES
               </h2>
 
               <div>
-                <label className="block text-xs font-mono text-slate-400 uppercase mb-1.5">Target Round</label>
-                <div className="grid grid-cols-4 gap-2">
+                <label className="block font-mono text-label-sm text-light-on-surface-variant uppercase mb-1.5">
+                  Target Round
+                </label>
+                <div className="grid grid-cols-4 gap-gutter-xs">
                   {[1, 2, 3, 4].map((r) => (
                     <button
                       type="button"
                       key={r}
                       onClick={() => setQRound(r)}
-                      className={`py-2 rounded-xl text-xs font-mono font-bold border ${
+                      className={`py-2 rounded-sm font-mono text-label-sm font-bold border-2 border-ink ${
                         qRound === r
-                          ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                          : 'bg-slate-900 border-slate-700 text-slate-300'
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'bg-light-surface-container text-light-on-surface hover:bg-pink-tint'
                       }`}
                     >
-                      Round {r}
+                      ROUND {r}
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1.5">
+                <p className="font-body text-body-md text-light-on-surface-variant mt-1.5">
                   {qRound === 1 && 'Round 1: Upload 1 image (AI or Human).'}
-                  {qRound === 2 && 'Round 2: Upload 2 images (1 AI Imposter, 1 Real Art). Positions A/B auto-shuffle.'}
-                  {qRound === 3 && 'Round 3: Upload 4 images (1 AI Imposter, 3 Real Art). Positions A/B/C/D auto-shuffle.'}
+                  {qRound === 2 && 'Round 2: Upload 2 images (1 AI Imposter, 1 Real Art). Slots A/B auto-shuffle.'}
+                  {qRound === 3 && 'Round 3: Upload 4 images (1 AI Imposter, 3 Real Art). Slots A/B/C/D auto-shuffle.'}
                   {qRound === 4 && 'Round 4 Finale: Upload 1 image (30s blitz: AI or Human).'}
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-mono text-slate-400 uppercase mb-1">Question Title (Admin label)</label>
+                <label className="block font-mono text-label-sm text-light-on-surface-variant uppercase mb-1">
+                  Question Title (Admin label)
+                </label>
                 <input
                   type="text"
                   value={qTitle}
                   onChange={(e) => setQTitle(e.target.value)}
                   placeholder={`e.g. R${qRound} Portrait Challenge`}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-md bg-light-surface-bright border-2 border-ink px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-mono text-slate-400 uppercase mb-1">On-Screen Prompt (Optional)</label>
+                <label className="block font-mono text-label-sm text-light-on-surface-variant uppercase mb-1">
+                  On-Screen Prompt (Optional)
+                </label>
                 <input
                   type="text"
                   value={qPrompt}
                   onChange={(e) => setQPrompt(e.target.value)}
                   placeholder="Leave blank for default round prompt"
-                  className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-md bg-light-surface-bright border-2 border-ink px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
                 />
               </div>
 
               {qRound === 1 || qRound === 4 ? (
-                <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-                  <label className="block text-xs font-mono text-slate-300 uppercase">1. Upload Picture</label>
-                  <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-700 hover:border-cyan-400 p-4 cursor-pointer transition">
-                    <Upload size={22} className="text-cyan-400 mb-1" />
-                    <span className="text-xs text-slate-300">
-                      {uploadingSlot === 'binary' ? 'Uploading...' : 'Click to upload PNG / JPG / WEBP'}
+                <div className="p-gutter-md bg-light-surface-container border-2 border-ink rounded-md flex flex-col gap-gutter-sm">
+                  <span className="font-mono text-label-sm text-light-on-surface uppercase">
+                    1. Upload Picture
+                  </span>
+                  <label className="flex flex-col items-center justify-center rounded-md border-2 border-dashed border-ink bg-light-surface-bright hover:bg-pink-tint p-gutter-md cursor-pointer transition">
+                    <span className="material-symbols-outlined text-title-lg text-light-primary mb-1" aria-hidden="true">
+                      upload_file
+                    </span>
+                    <span className="font-mono text-label-sm text-light-on-surface">
+                      {uploadingSlot === 'binary' ? 'UPLOADING...' : 'CLICK TO UPLOAD PNG / JPG / WEBP'}
                     </span>
                     <input type="file" accept="image/*" onChange={handleBinaryUpload} className="hidden" />
                   </label>
                   {qBinaryUrl && (
-                    <img src={qBinaryUrl} alt="Preview" className="w-full max-h-40 object-contain rounded-xl bg-black" />
+                    <img
+                      src={qBinaryUrl}
+                      alt="Preview"
+                      className="w-full max-h-40 object-contain rounded-sm border-2 border-ink bg-light-surface-bright"
+                    />
                   )}
 
                   <div>
-                    <label className="block text-xs font-mono text-slate-300 uppercase mb-1.5">2. True Identity</label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <span className="block font-mono text-label-sm text-light-on-surface uppercase mb-1.5">
+                      2. True Identity
+                    </span>
+                    <div className="grid grid-cols-2 gap-gutter-xs">
                       {['AI', 'HUMAN'].map((ans) => (
                         <button
                           type="button"
                           key={ans}
                           onClick={() => setQCorrectBinary(ans)}
-                          className={`py-2.5 rounded-xl font-mono text-xs font-bold border ${
+                          className={`py-2 rounded-sm font-mono text-label-sm font-bold border-2 border-ink ${
                             qCorrectBinary === ans
                               ? ans === 'AI'
-                                ? 'bg-rose-500 text-white border-rose-400'
-                                : 'bg-cyan-400 text-slate-950 border-cyan-300'
-                              : 'bg-slate-950 border-slate-700 text-slate-400'
+                                ? 'bg-pink-tint text-light-on-secondary-container'
+                                : 'bg-light-primary text-light-on-primary'
+                              : 'bg-light-surface-bright text-light-on-surface-variant'
                           }`}
                         >
                           {ans === 'AI' ? 'AI IMPOSTER' : 'HUMAN ART'}
@@ -709,43 +928,54 @@ export default function AdminPage() {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-                  <div className="text-xs font-mono text-slate-300 uppercase">
+                <div className="p-gutter-md bg-light-surface-container border-2 border-ink rounded-md flex flex-col gap-gutter-sm">
+                  <div className="font-mono text-label-sm text-light-on-surface uppercase">
                     Upload {qRound === 2 ? '2' : '4'} Pictures &amp; Mark the 1 AI Imposter
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-gutter-sm">
                     {qSlots.slice(0, qRound === 2 ? 2 : 4).map((slot, idx) => (
                       <div
                         key={idx}
-                        className={`rounded-xl border p-2.5 space-y-2 ${
-                          slot.isAi ? 'border-rose-500/60 bg-rose-500/10' : 'border-slate-700 bg-slate-950'
+                        className={`rounded-md border-2 border-ink p-gutter-xs flex flex-col gap-gutter-xs ${
+                          slot.isAi ? 'bg-pink-tint' : 'bg-light-surface-bright'
                         }`}
                       >
                         <label className="block text-center cursor-pointer">
                           {slot.url ? (
-                            <img src={slot.url} alt={`Pic ${idx + 1}`} className="w-full h-24 object-cover rounded-lg" />
+                            <img
+                              src={slot.url}
+                              alt={`Pic ${idx + 1}`}
+                              className="w-full h-24 object-cover rounded-sm border border-ink"
+                            />
                           ) : (
-                            <div className="h-24 rounded-lg border border-dashed border-slate-700 flex flex-col items-center justify-center text-slate-400 hover:text-cyan-300">
-                              <Upload size={18} />
-                              <span className="text-[11px] mt-1">
-                                {uploadingSlot === idx ? 'Uploading...' : `Upload Pic ${idx + 1}`}
+                            <div className="h-24 rounded-sm border-2 border-dashed border-ink flex flex-col items-center justify-center text-light-on-surface-variant hover:text-light-primary">
+                              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                upload
+                              </span>
+                              <span className="font-mono text-[11px] mt-1">
+                                {uploadingSlot === idx ? 'UPLOADING...' : `PIC ${idx + 1}`}
                               </span>
                             </div>
                           )}
-                          <input type="file" accept="image/*" onChange={(e) => handleMultiSlotUpload(idx, e)} className="hidden" />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleMultiSlotUpload(idx, e)}
+                            className="hidden"
+                          />
                         </label>
                         <button
                           type="button"
                           onClick={() =>
                             setQSlots((prev) => prev.map((s, i) => ({ ...s, isAi: i === idx })))
                           }
-                          className={`w-full py-1 rounded-lg text-[11px] font-mono font-bold ${
+                          className={`w-full py-1 rounded-sm border border-ink font-mono text-[11px] font-bold ${
                             slot.isAi
-                              ? 'bg-rose-500 text-white'
-                              : 'bg-slate-800 text-slate-400 hover:text-white'
+                              ? 'bg-light-error text-light-on-error'
+                              : 'bg-light-surface-container text-light-on-surface hover:bg-blue-tint'
                           }`}
                         >
-                          {slot.isAi ? 'AI IMPOSTER ✓' : 'Real Human Art'}
+                          {slot.isAi ? 'AI IMPOSTER ✓' : 'Human Art'}
                         </button>
                       </div>
                     ))}
@@ -754,109 +984,136 @@ export default function AdminPage() {
               )}
 
               <div>
-                <label className="block text-xs font-mono text-slate-400 uppercase mb-1">Reveal Note (Optional)</label>
+                <label className="block font-mono text-label-sm text-light-on-surface-variant uppercase mb-1">
+                  Reveal Note (Optional)
+                </label>
                 <input
                   type="text"
                   value={qExplanation}
                   onChange={(e) => setQExplanation(e.target.value)}
                   placeholder="Shown after answer reveal (e.g. Artist name or AI clue)"
-                  className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-md bg-light-surface-bright border-2 border-ink px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={savingQ}
-                className="w-full rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display font-bold py-3 transition disabled:opacity-50"
+                className="w-full px-gutter-lg py-gutter-sm bg-light-primary text-light-on-primary border-2 border-ink rounded-md arcade-shadow-sm font-body text-label-lg cursor-pointer disabled:opacity-50"
               >
                 {savingQ ? 'Saving...' : `Save to Round ${qRound}`}
               </button>
             </form>
 
             {/* Existing Question Bank */}
-            <div className="lg:col-span-7 rounded-3xl border border-slate-800 bg-slate-950/90 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-xl font-bold text-white">Question Bank ({questions.length})</h2>
-                <div className="flex gap-2">
+            <div className="lg:col-span-7 p-gutter-lg bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <h2 className="font-pixel text-body-md text-light-on-surface">
+                  QUESTION BANK ({questions.length})
+                </h2>
+                <div className="flex gap-gutter-xs">
                   <button
+                    type="button"
                     onClick={async () => {
-                      await fetch('/api/admin/questions/clear-demo', { method: 'POST', headers: { 'x-admin-pin': pin } });
+                      await fetch('/api/admin/questions/clear-demo', {
+                        method: 'POST',
+                        headers: { 'x-admin-pin': pin },
+                      });
                       showToast('Removed demo sample questions');
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300 hover:bg-rose-500/25"
+                    className="px-gutter-sm py-1 rounded-sm bg-light-error-container border-2 border-ink font-mono text-label-sm text-light-on-error-container"
                   >
-                    Clear Demo Samples
+                    CLEAR DEMOS
                   </button>
                   <button
+                    type="button"
                     onClick={async () => {
-                      await fetch('/api/admin/questions/restore-demo', { method: 'POST', headers: { 'x-admin-pin': pin } });
+                      await fetch('/api/admin/questions/restore-demo', {
+                        method: 'POST',
+                        headers: { 'x-admin-pin': pin },
+                      });
                       showToast('Demo samples restored');
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-300 hover:text-white"
+                    className="px-gutter-sm py-1 rounded-sm bg-blue-tint border-2 border-ink font-mono text-label-sm text-light-primary"
                   >
-                    Restore Demos
+                    RESTORE DEMOS
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-5">
+              <div className="flex flex-col gap-gutter-md">
                 {[1, 2, 3, 4].map((r) => {
                   const list = questions.filter((q) => Number(q.round) === r);
                   return (
-                    <div key={r} className="space-y-2.5">
-                      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                        <span className="font-mono text-xs uppercase tracking-widest text-cyan-300 font-bold">
-                          Round {r} ({list.length} questions)
+                    <div key={r} className="flex flex-col gap-gutter-sm">
+                      <div className="flex items-center justify-between border-b-2 border-ink/20 pb-1.5">
+                        <span className="font-mono text-label-sm font-bold text-light-primary">
+                          ROUND {r} ({list.length} QUESTIONS)
                         </span>
                         <button
+                          type="button"
                           onClick={() => handleShuffleRound(r)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-cyan-300"
+                          className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-pink-tint border border-ink font-mono text-label-sm text-light-on-secondary-container hover:bg-light-primary hover:text-light-on-primary transition"
                         >
-                          <Shuffle size={12} /> Shuffle Order (Anti-Pattern)
+                          <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                            shuffle
+                          </span>
+                          SHUFFLE ORDER
                         </button>
                       </div>
 
                       {list.length === 0 ? (
-                        <div className="text-xs text-slate-500 italic py-2">No questions in Round {r}.</div>
+                        <div className="font-mono text-label-sm text-light-on-surface-variant py-2">
+                          NO QUESTIONS IN ROUND {r}.
+                        </div>
                       ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
                           {list.map((q) => (
                             <div
                               key={q.id}
-                              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col justify-between gap-2.5"
+                              className="p-gutter-sm bg-light-surface-container border-2 border-ink rounded-md flex flex-col justify-between gap-gutter-xs"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                  <div className="font-semibold text-sm text-white truncate">{q.title}</div>
-                                  <div className="text-[11px] font-mono text-slate-400">
+                                  <div className="font-body font-bold text-body-md text-light-on-surface truncate">
+                                    {q.title}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-light-on-surface-variant">
                                     {q.type === 'binary'
                                       ? `Answer: ${q.correctAnswer}`
                                       : `${q.images.length} pics (shuffled on start)`}
                                   </div>
                                 </div>
                                 <button
+                                  type="button"
                                   onClick={() => handleDeleteQuestion(q.id)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                                  className="p-1 rounded-sm bg-light-surface-bright border border-ink text-light-error hover:bg-light-error-container"
                                 >
-                                  <Trash2 size={14} />
+                                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                                    delete
+                                  </span>
                                 </button>
                               </div>
 
                               {q.type === 'binary' ? (
-                                <img src={q.imageUrl} alt={q.title} className="w-full h-24 object-cover rounded-xl bg-black" />
+                                <img
+                                  src={q.imageUrl}
+                                  alt={q.title}
+                                  className="w-full h-24 object-cover rounded-sm border border-ink bg-light-surface-bright"
+                                />
                               ) : (
-                                <div className="grid grid-cols-4 gap-1.5">
+                                <div className="grid grid-cols-4 gap-1">
                                   {q.images.map((img) => (
                                     <div key={img.id} className="relative">
                                       <img
                                         src={img.url}
                                         alt=""
-                                        className={`w-full h-14 object-cover rounded-lg border ${
-                                          img.isAi ? 'border-rose-500' : 'border-slate-700'
+                                        className={`w-full h-14 object-cover rounded-sm border ${
+                                          img.isAi ? 'border-light-error ring-1 ring-light-error' : 'border-ink'
                                         }`}
                                       />
                                       {img.isAi && (
-                                        <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-rose-600 text-[9px] font-mono font-bold text-white">
+                                        <span className="absolute bottom-0.5 right-0.5 px-1 rounded-sm bg-light-error font-mono text-[9px] font-bold text-light-on-error">
                                           AI
                                         </span>
                                       )}
@@ -878,33 +1135,41 @@ export default function AdminPage() {
 
         {/* TAB 3: SETTINGS */}
         {tab === 'settings' && (
-          <div className="max-w-2xl mx-auto rounded-3xl border border-slate-800 bg-slate-950/90 p-6 space-y-6">
-            <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
-              <Sliders size={20} className="text-cyan-400" /> Event Rules &amp; Display Settings
+          <div className="max-w-2xl w-full mx-auto p-gutter-xl bg-light-surface-bright border-2 border-ink rounded-lg arcade-shadow flex flex-col gap-gutter-md">
+            <h2 className="font-pixel text-body-md text-light-on-surface">
+              EVENT RULES &amp; DISPLAY SETTINGS
             </h2>
 
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+            <div className="flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between gap-gutter-md p-gutter-md bg-light-surface-container border-2 border-ink rounded-md">
                 <div>
-                  <div className="font-semibold text-sm text-white">Mirror Images on Player Phones</div>
-                  <div className="text-xs text-slate-400">
-                    Off = Players view images on the Big Screen only. On = Thumbnails also appear on player phones.
+                  <div className="font-body font-bold text-body-lg text-light-on-surface">
+                    Mirror Images on Player Phones
+                  </div>
+                  <div className="font-body text-body-md text-light-on-surface-variant">
+                    Off = Players view images on the Big Screen only. On = Zoomable artwork appears on player phones.
                   </div>
                 </div>
                 <input
                   type="checkbox"
                   checked={settings.mirrorImagesToPlayers}
                   onChange={(e) =>
-                    emitAdmin('admin:update_settings', { settings: { mirrorImagesToPlayers: e.target.checked } }, 'Updated!')
+                    emitAdmin(
+                      'admin:update_settings',
+                      { settings: { mirrorImagesToPlayers: e.target.checked } },
+                      'Updated!'
+                    )
                   }
-                  className="w-5 h-5 accent-cyan-400"
+                  className="w-5 h-5 accent-light-primary border-2 border-ink rounded"
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+              <div className="flex items-center justify-between gap-gutter-md p-gutter-md bg-light-surface-container border-2 border-ink rounded-md">
                 <div>
-                  <div className="font-semibold text-sm text-white">Auto-Reveal When Timer Ends</div>
-                  <div className="text-xs text-slate-400">
+                  <div className="font-body font-bold text-body-lg text-light-on-surface">
+                    Auto-Reveal When Timer Ends
+                  </div>
+                  <div className="font-body text-body-md text-light-on-surface-variant">
                     Automatically reveal the answer and award points as soon as the countdown hits 0.
                   </div>
                 </div>
@@ -912,35 +1177,47 @@ export default function AdminPage() {
                   type="checkbox"
                   checked={settings.autoRevealOnTimeout}
                   onChange={(e) =>
-                    emitAdmin('admin:update_settings', { settings: { autoRevealOnTimeout: e.target.checked } }, 'Updated!')
+                    emitAdmin(
+                      'admin:update_settings',
+                      { settings: { autoRevealOnTimeout: e.target.checked } },
+                      'Updated!'
+                    )
                   }
-                  className="w-5 h-5 accent-cyan-400"
+                  className="w-5 h-5 accent-light-primary border-2 border-ink rounded"
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+              <div className="flex items-center justify-between gap-gutter-md p-gutter-md bg-light-surface-container border-2 border-ink rounded-md">
                 <div>
-                  <div className="font-semibold text-sm text-white">Fresh Score Reset for Finale Finalists</div>
-                  <div className="text-xs text-slate-400">
-                    Off = Cumulative total across all 4 rounds. On = Top {settings.finalistCount} start Round 4 tied at 0.
+                  <div className="font-body font-bold text-body-lg text-light-on-surface">
+                    Fresh Score Reset for Finale Finalists
+                  </div>
+                  <div className="font-body text-body-md text-light-on-surface-variant">
+                    Off = Cumulative total across all 4 rounds. On = Top {finalistCount} start Round 4 tied at 0.
                   </div>
                 </div>
                 <input
                   type="checkbox"
                   checked={settings.finaleResetScores}
                   onChange={(e) =>
-                    emitAdmin('admin:update_settings', { settings: { finaleResetScores: e.target.checked } }, 'Updated!')
+                    emitAdmin(
+                      'admin:update_settings',
+                      { settings: { finaleResetScores: e.target.checked } },
+                      'Updated!'
+                    )
                   }
-                  className="w-5 h-5 accent-cyan-400"
+                  className="w-5 h-5 accent-light-primary border-2 border-ink rounded"
                 />
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <div className="font-semibold text-sm text-white">Round Timers (Seconds)</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-gutter-md bg-blue-tint border-2 border-ink rounded-md flex flex-col gap-gutter-sm">
+                <div className="font-body font-bold text-body-lg text-light-primary">
+                  Round Timers (Seconds)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
                   {[1, 2, 3, 4].map((r) => (
                     <div key={r}>
-                      <label className="block text-[11px] font-mono text-slate-400 mb-1">
+                      <label className="block font-mono text-label-sm text-light-on-surface-variant mb-1">
                         Round {r} {r === 4 ? '(Finale)' : ''}
                       </label>
                       <input
@@ -953,19 +1230,23 @@ export default function AdminPage() {
                             settings: { roundTimers: { [r]: Number(e.target.value) } },
                           })
                         }
-                        className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono text-white"
+                        className="w-full rounded-sm bg-light-surface-bright border-2 border-ink px-gutter-sm py-1.5 font-mono text-body-md text-light-on-surface"
                       />
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <div className="font-semibold text-sm text-white">Base Points Per Round</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-gutter-md bg-pink-tint border-2 border-ink rounded-md flex flex-col gap-gutter-sm">
+                <div className="font-body font-bold text-body-lg text-light-on-secondary-container">
+                  Base Points Per Round
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
                   {[1, 2, 3, 4].map((r) => (
                     <div key={r}>
-                      <label className="block text-[11px] font-mono text-slate-400 mb-1">Round {r}</label>
+                      <label className="block font-mono text-label-sm text-light-on-surface-variant mb-1">
+                        Round {r}
+                      </label>
                       <input
                         type="number"
                         min={10}
@@ -976,7 +1257,7 @@ export default function AdminPage() {
                             settings: { roundPoints: { [r]: Number(e.target.value) } },
                           })
                         }
-                        className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono text-white"
+                        className="w-full rounded-sm bg-light-surface-bright border-2 border-ink px-gutter-sm py-1.5 font-mono text-body-md text-light-on-surface"
                       />
                     </div>
                   ))}
