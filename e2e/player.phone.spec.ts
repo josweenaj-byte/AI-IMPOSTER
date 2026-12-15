@@ -128,7 +128,12 @@ test("a right answer never flashes 'Wrong' on the reveal", async ({ page }) => {
   const state = async () =>
     ((await (await admin.get(`/api/admin/games/${gameId}`)).json()) as { game: { phase: string; active_correct_slot: string | null } }).game;
   if ((await state()).phase === "QUESTION") await admin.post(`/api/admin/games/${gameId}/actions`, { data: { action: "reveal" } });
-  await joinAs(page, "Sharp");
+  // Joins mid-game (the previous test's question may be revealed), so wait for the player bar.
+  await page.goto(`/play/${code}`);
+  await page.getByLabel("Your name").fill("Sharp");
+  await page.getByRole("radiogroup", { name: "Pick a face" }).getByRole("radio").nth(3).click();
+  await page.getByRole("button", { name: /Join the game/ }).click();
+  await expect(page.getByRole("banner").getByText("Sharp")).toBeVisible();
 
   // Record every text the result card ever shows, from before the reveal lands.
   await page.evaluate(() => {
