@@ -1,26 +1,138 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ==========================================================================
+   AI Imposter, BeachHack'27. Tokens follow the BeachHack S08 site-v2 (white ground, ink, one
+   electric blue, hibiscus pink as accent and script only). No gradients, no glass, no soft drop
+   shadows: separation comes from colour fields, hairlines and space.
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+   Contrast (WCAG AA):
+     on white  pink #fb87d0 is 2.2:1, so it is never body text; it is fine for the big script word
+               and for fills. pink-deep #c2308f (5.1:1) is the pink for small text.
+     on blue   white text (6.5:1); big pink on blue uses pink-soft #fcabde.
+     on pink   ink only (9:1).
+   ========================================================================== */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@theme {
+  --color-ground: #ffffff;
+  --color-ink: #0a0a0a;
+  --color-ink-soft: #4b5168;
+  --color-line: #e3e5ee;
+  --color-blue: #1a4ff1;
+  --color-blue-deep: #0431b8;
+  --color-blue-50: #ebf0ff;
+  --color-pink: #fb87d0;
+  --color-pink-deep: #c2308f;
+  --color-pink-50: #fdedf8;
+  --color-pink-soft: #fcabde;
+  --color-paper-dim: #f5f6fa;
+
+  /* Fonts. The next/font variables are set on <html> in layout.tsx. */
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-pixel: var(--font-geist-pixel-square), ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-script: var(--font-great-vibes), "Apple Chancery", cursive;
+
+  /* Radii: tiles inside panels, panels, and the big stage fields. */
+  --radius-tile: 1.25rem; /* 20px */
+  --radius-panel: 1.75rem; /* 28px */
+  --radius-stage: 2.5rem; /* 40px */
+
+  /* Motion. ease-house is the expressive arrival (expo out); ease-out the strong UI curve. */
+  --ease-house: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* Bare transition-* utilities are UI feedback, so they get the UI budget. */
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-breathe: breathe 1.6s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+  --animate-live: live-dot 1.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.55;
+    }
+  }
+  @keyframes live-dot {
+    0% {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+    70%,
+    100% {
+      opacity: 0;
+      transform: scale(2.6);
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    background: var(--color-blue);
+    color: #fff;
+  }
+
+  /* Every clickable control shows the hand (as on the S08 site); disabled ones show not-allowed. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blue);
+    outline-offset: 2px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   ScreenGuard (src/components/protect/screen-guard.tsx). A deterrent, not a lock: the web can't
+   stop an OS screenshot or a camera. Guarded screens can't be selected, dragged or long-pressed
+   into a "save image" sheet, and print a blank page with a note instead of the game.
+   -------------------------------------------------------------------------- */
+[data-screen-guard] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+[data-screen-guard] * {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+[data-screen-guard] :is(input, textarea, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media print {
+  [data-screen-guard] {
+    display: none !important;
+  }
+  body:has([data-screen-guard])::before {
+    content: "Printing is turned off during the game.";
+    display: block;
+    padding: 2rem;
+    font: 300 1.25rem/1.4 var(--font-sans);
+  }
 }
