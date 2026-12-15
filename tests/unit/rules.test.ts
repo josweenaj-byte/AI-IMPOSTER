@@ -1,0 +1,143 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import {
+  cleanName,
+  DEFAULT_SETTINGS,
+  isAnswerOpen,
+  nameKey,
+  normalizeSettings,
+  pointsFor,
+  rankPlayers,
+  shuffleSlots,
+} from "@/lib/game/rules";
+import type { LeaderboardRow } from "@/lib/game/types";
+
+const row = (over: Partial<LeaderboardRow>): LeaderboardRow => ({
+  id: over.id ?? "p",
+  name: "x",
+  avatar: "a",
+  score: 0,
+  finale_score: 0,
+  correct_count: 0,
+  total_answered: 0,
+  streak: 0,
+  total_response_ms: 0,
+  qualified: false,
+  joined_at: new Date(0),
+  ...over,
+});
+
+describe("pointsFor", () => {
+  const s = DEFAULT_SETTINGS;
+  it("gives round 4 base + full bonus at 0 ms", () => {
+    expect(pointsFor({ round: 4, correct: true, responseMs: 0, durationMs: 30_000, settings: s })).toBe(400);
+  });
+  it("halves the bonus at half time", () => {
+    expect(pointsFor({ round: 4, correct: true, responseMs: 15_000, durationMs: 30_000, settings: s })).toBe(325);
+  });
+  it("gives base only after the buzzer and no bonus in rounds 1-3", () => {
+    expect(pointsFor({ round: 4, correct: true, responseMs: 30_500, durationMs: 30_000, settings: s })).toBe(250);
+    expect(pointsFor({ round: 2, correct: true, responseMs: 1, durationMs: 30_000, settings: s })).toBe(150);
+  });
+  it("gives 0 for a wrong answer", () => {
+    expect(pointsFor({ round: 4, correct: false, responseMs: 0, durationMs: 30_000, settings: s })).toBe(0);
+  });
+});
+
+describe("rankPlayers", () => {
+  it("orders by score, then correct, then response time, then join time", () => {
+    const ranked = rankPlayers([
+      row({ id: "late", score: 100, correct_count: 1, total_answered: 1, total_response_ms: 900, joined_at: new Date(5) }),
+      row({ id: "fast", score: 100, correct_count: 1, total_answered: 1, total_response_ms: 300, joined_at: new Date(9) }),
+      row({ id: "top", score: 200 }),
+      row({ id: "more", score: 100, correct_count: 2, total_answered: 2, total_response_ms: 5000 }),
+      row({ id: "early", score: 100, correct_count: 1, total_answered: 1, total_response_ms: 900, joined_at: new Date(1) }),
+    ]);
+    expect(ranked.map((r) => r.id)).toEqual(["top", "more", "fast", "early", "late"]);
+    expect(ranked.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5]);
+  });
+  it("puts players who never answered after those who did on the time key", () => {
+    const ranked = rankPlayers([
+      row({ id: "none", score: 0, total_answered: 0, joined_at: new Date(0) }),
+      row({ id: "slow", score: 0, total_answered: 1, total_response_ms: 20_000, joined_at: new Date(9) }),
+    ]);
+    expect(ranked[0].id).toBe("slow");
+  });
+  it("can rank by finale score", () => {
+    const ranked = rankPlayers([row({ id: "a", score: 999, finale_score: 0 }), row({ id: "b", score: 1, finale_score: 50 })], {
+      useFinaleScore: true,
+    });
+    expect(ranked[0].id).toBe("b");
+    expect(ranked[0].display_score).toBe(50);
+  });
+});
+
+describe("shuffleSlots", () => {
+  const imgs = [
+    { id: "h1", is_ai: false },
+    { id: "ai", is_ai: true },
+    { id: "h2", is_ai: false },
+    { id: "h3", is_ai: false },
+  ];
+  it("is deterministic with an injected random source and points at the AI image", () => {
+    const zero = () => 0;
+    const a = shuffleSlots(imgs, zero);
+    const b = shuffleSlots(imgs, zero);
+    expect(a).toEqual(b);
+    const aiSlot = a.slots.find((s) => s.imageId === "ai")!.slot;
+    expect(a.correctSlot).toBe(aiSlot);
+  });
+  it("uses every image once", () => {
+    const res = shuffleSlots(imgs, (n) => n - 1);
+    expect(res.slots.map((s) => s.imageId).sort()).toEqual(["ai", "h1", "h2", "h3"]);
+    expect(res.slots.map((s) => s.slot)).toEqual(["A", "B", "C", "D"]);
+  });
+  it("spreads the AI image over all slots", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) seen.add(shuffleSlots(imgs, (n) => Math.floor(Math.random() * n)).correctSlot);
+    expect(seen).toEqual(new Set(["A", "B", "C", "D"]));
+  });
+  it("throws when no image is marked AI", () => {
+    expect(() => shuffleSlots([{ id: "x", is_ai: false }], () => 0)).toThrow();
+  });
+});
+
+describe("isAnswerOpen", () => {
+  const endsAt = 10_000;
+  it("accepts up to 750 ms after the buzzer and rejects at 751 ms", () => {
+    expect(isAnswerOpen({ phase: "QUESTION", timerExpired: false, endsAt, now: 10_750 })).toBe(true);
+    expect(isAnswerOpen({ phase: "QUESTION", timerExpired: false, endsAt, now: 10_751 })).toBe(false);
+  });
+  it("rejects once expired or outside a question", () => {
+    expect(isAnswerOpen({ phase: "QUESTION", timerExpired: true, endsAt, now: 1 })).toBe(false);
+    expect(isAnswerOpen({ phase: "REVEAL", timerExpired: false, endsAt, now: 1 })).toBe(false);
+  });
+});
+
+describe("normalizeSettings", () => {
+  it("clamps every value and keeps defaults for missing keys", () => {
+    const s = normalizeSettings({
+      finalistCount: 7,
+      roundTimers: { "1": 1, "3": 999 },
+      roundPoints: { "2": -5 },
+      autoAdvanceDelaySec: 99,
+      mirrorImagesToPlayers: "yes",
+    });
+    expect(s.finalistCount).toBe(5);
+    expect(s.roundTimers).toEqual({ "1": 5, "2": 30, "3": 120, "4": 30 });
+    expect(s.roundPoints["2"]).toBe(10);
+    expect(s.autoAdvanceDelaySec).toBe(15);
+    expect(s.mirrorImagesToPlayers).toBe(false);
+    expect(normalizeSettings({ finalistCount: 4 }).finalistCount).toBe(4);
+  });
+});
+
+describe("names", () => {
+  it("normalises names for comparison and display", () => {
+    expect(nameKey("  Agent   ZERO ")).toBe("agent zero");
+    expect(nameKey("ＡＧＥＮＴ")).toBe("agent");
+    expect(cleanName("  a\u0000b   c ")).toBe("ab c");
+    expect(cleanName("x".repeat(40))).toHaveLength(24);
+  });
+});
