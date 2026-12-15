@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 export type Ground = "light" | "dark" | "blue" | "pink";
 
 const SCRIPT_TONE: Record<Ground, string> = {
-  light: "text-pink",
+  light: "text-pink-script",
   dark: "text-pink",
   blue: "text-pink-soft",
   pink: "text-ink",

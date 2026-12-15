@@ -236,7 +236,7 @@ function PointsLine({ points }: { points: number | null }) {
           </span>
         )}
       </span>
-      <span className="text-[1rem] font-light text-white/80">{scoring ? <span className="sr-only">Adding up your </span> : null}points</span>
+      <span className="text-[1rem] font-light text-white/90">{scoring ? <span className="sr-only">Adding up your </span> : null}points</span>
     </p>
   );
 }

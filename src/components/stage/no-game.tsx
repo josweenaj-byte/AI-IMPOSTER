@@ -18,7 +18,7 @@ export function NoGame({ code }: { code: string }) {
       </p>
       <h1 className="mt-10 text-balance text-[clamp(2.5rem,6vw,5.5rem)] font-light leading-[0.98] tracking-[-0.05em] text-ink">
         No game at this{" "}
-        <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink">
+        <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink-script">
           code
         </span>
       </h1>

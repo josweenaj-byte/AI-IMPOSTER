@@ -89,7 +89,7 @@ export function RoundCards({
                 </div>
                 <p className="flex items-baseline gap-0.5 whitespace-nowrap" aria-label={`${completed} of ${total} played`}>
                   <PixelNumber value={completed} size="md" className={allDone ? "text-blue" : ""} />
-                  <span className="font-pixel text-[1rem] text-ink/40">/{total}</span>
+                  <span className="font-pixel text-[1rem] text-ink/60">/{total}</span>
                 </p>
               </div>
 
@@ -127,7 +127,7 @@ export function RoundCards({
                   </ToolButton>
                 )}
                 {/* Always present so every card's button sits on the same line. */}
-                <p className="min-h-[1.125rem] text-[0.75rem] font-light leading-[1.125rem] text-ink/55">
+                <p className="min-h-[1.125rem] text-[0.75rem] font-light leading-[1.125rem] text-ink/60">
                   {reason && total > 0 ? `${reason}.` : ""}
                 </p>
               </div>
@@ -199,7 +199,7 @@ function QuestionPicker({
           const played = done.has(q.id);
           return (
             <li key={q.id} className="flex items-center gap-2 py-1.5">
-              <span className="w-5 shrink-0 font-pixel text-[0.8125rem] text-ink/50">{i + 1}</span>
+              <span className="w-5 shrink-0 font-pixel text-[0.8125rem] text-ink/60">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-light text-ink/80" title={q.prompt}>
                 {q.prompt}
               </span>

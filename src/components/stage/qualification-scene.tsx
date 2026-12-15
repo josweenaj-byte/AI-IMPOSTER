@@ -55,7 +55,7 @@ export function QualificationScene({ state, rows, reduce }: { state: PublicState
           </span>
           <span className="block overflow-hidden pb-[0.14em]">
             <span data-in="line" className="block">
-              <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink">
+              <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink-script">
                 finale
               </span>
             </span>
@@ -97,7 +97,7 @@ export function QualificationScene({ state, rows, reduce }: { state: PublicState
               <li
                 key={r.id}
                 data-in="miss"
-                className="grid h-[72px] grid-cols-[84px_56px_1fr_auto] items-center gap-6 border-b border-line px-7 text-ink/55 last:border-b-0"
+                className="grid h-[72px] grid-cols-[84px_56px_1fr_auto] items-center gap-6 border-b border-line px-7 text-ink/60 last:border-b-0"
               >
                 <span className="font-pixel text-[32px] leading-none">{String(finalists.length + i + 1).padStart(2, "0")}</span>
                 <Avatar id={r.avatar} size={56} className="opacity-70" />

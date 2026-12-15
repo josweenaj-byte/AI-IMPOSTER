@@ -94,7 +94,7 @@ export function QuestionsTab() {
                       Round {r}
                     </h3>
                     <span className="text-[0.9375rem] font-normal">{ROUND_META[r].name}</span>
-                    <span className="text-[0.8125rem] font-light text-ink/55">{plural(list.length, "question")}</span>
+                    <span className="text-[0.8125rem] font-light text-ink/60">{plural(list.length, "question")}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {list.length > 1 && (
@@ -115,9 +115,9 @@ export function QuestionsTab() {
                   </div>
                 </header>
                 {!questionsLoaded ? (
-                  <p className="border-t border-line px-6 py-8 text-[0.875rem] font-light text-ink/50">Loading…</p>
+                  <p className="border-t border-line px-6 py-8 text-[0.875rem] font-light text-ink/60">Loading…</p>
                 ) : list.length === 0 ? (
-                  <p className="border-t border-line px-6 py-8 text-[0.875rem] font-light text-ink/55">
+                  <p className="border-t border-line px-6 py-8 text-[0.875rem] font-light text-ink/60">
                     No questions yet. {ROUND_META[r].detail}: add one with the uploader on the right.
                   </p>
                 ) : (
@@ -126,7 +126,7 @@ export function QuestionsTab() {
                       const onStage = live && q.id === game.active_question_id;
                       return (
                         <li key={q.id} className="flex items-center gap-4 border-t border-line px-5 py-4 sm:px-6">
-                          <span className="w-6 shrink-0 text-right font-pixel text-[1rem] text-ink/45">{i + 1}</span>
+                          <span className="w-6 shrink-0 text-right font-pixel text-[1rem] text-ink/60">{i + 1}</span>
                           <Thumbs q={q} />
                           <div className="min-w-0 flex-1">
                             <p className="line-clamp-2 text-[0.9375rem] leading-snug">{q.prompt}</p>
@@ -267,7 +267,7 @@ function IconTool({
       title={label}
       className={cn(
         "grid size-9 place-items-center rounded-full transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.92] disabled:opacity-30 motion-reduce:active:scale-100 [&_svg]:size-4",
-        tone === "danger" ? "text-ink/50 enabled:hover:bg-pink-50 enabled:hover:text-pink-deep" : "text-ink/60 enabled:hover:bg-paper-dim enabled:hover:text-ink",
+        tone === "danger" ? "text-ink/60 enabled:hover:bg-pink-50 enabled:hover:text-pink-deep" : "text-ink/60 enabled:hover:bg-paper-dim enabled:hover:text-ink",
       )}
       {...rest}
     >

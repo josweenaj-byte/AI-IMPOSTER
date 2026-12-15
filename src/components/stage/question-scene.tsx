@@ -87,7 +87,7 @@ function Rail({
   binary: boolean;
 }) {
   const revealed = state.phase === "REVEAL" && state.reveal;
-  const muted = dark ? "text-white/55" : "text-ink/50";
+  const muted = dark ? "text-white/55" : "text-ink/60";
 
   return (
     <aside className="flex min-h-0 flex-col">
@@ -160,7 +160,7 @@ function VoteHint({ state, binary, dark }: { state: PublicStateRow; binary: bool
   const letters = state.active_options.map((o) => o.slot);
   return (
     <div data-in="meta" className="mt-8">
-      <p className={cn("text-[17px] font-medium uppercase tracking-[0.16em]", dark ? "text-white/55" : "text-ink/45")}>
+      <p className={cn("text-[17px] font-medium uppercase tracking-[0.16em]", dark ? "text-white/55" : "text-ink/60")}>
         Answer on your phone
       </p>
       <div className="mt-4 flex gap-3">
@@ -216,9 +216,9 @@ function LockedIn({ state, dark }: { state: PublicStateRow; dark: boolean }) {
       <div className="flex items-baseline justify-between">
         <p className="flex items-baseline gap-2 font-pixel leading-none">
           <PixelNumber value={state.answered_count} countUp style={{ fontSize: 56 }} />
-          <span className={cn("text-[30px]", dark ? "text-white/55" : "text-ink/45")}>/ {eligible}</span>
+          <span className={cn("text-[30px]", dark ? "text-white/55" : "text-ink/60")}>/ {eligible}</span>
         </p>
-        <p className={cn("text-[18px] font-medium uppercase tracking-[0.14em]", dark ? "text-white/60" : "text-ink/55")}>Locked in</p>
+        <p className={cn("text-[18px] font-medium uppercase tracking-[0.14em]", dark ? "text-white/60" : "text-ink/60")}>Locked in</p>
       </div>
       <div className={cn("mt-4 h-2 overflow-hidden rounded-full", dark ? "bg-white/15" : "bg-line")}>
         <div
@@ -285,11 +285,11 @@ function RevealPanel({ state, dark, reduce, binary }: { state: PublicStateRow; d
         <p data-verdict-text className="mt-6 text-[38px] font-light leading-[1.05] tracking-[-0.035em]">
           {isHuman ? (
             <>
-              A real <span className="inline-block font-script text-[1.2em] font-normal tracking-normal text-pink">human</span> made this
+              A real <span className={cn("inline-block font-script text-[1.2em] font-normal tracking-normal", dark ? "text-pink" : "text-pink-script")}>human</span> made this
             </>
           ) : (
             <>
-              An <span className="inline-block font-script text-[1.2em] font-normal tracking-normal text-pink">imposter</span>, made by AI
+              An <span className={cn("inline-block font-script text-[1.2em] font-normal tracking-normal", dark ? "text-pink" : "text-pink-script")}>imposter</span>, made by AI
             </>
           )}
         </p>
@@ -315,7 +315,7 @@ function RevealPanel({ state, dark, reduce, binary }: { state: PublicStateRow; d
               <span
                 className={cn(
                   "font-pixel text-[26px] leading-none",
-                  right ? (isHuman ? (dark ? "text-white" : "text-blue") : dark ? "text-pink" : "text-pink-deep") : dark ? "text-white/60" : "text-ink/55",
+                  right ? (isHuman ? (dark ? "text-white" : "text-blue") : dark ? "text-pink" : "text-pink-deep") : dark ? "text-white/60" : "text-ink/60",
                 )}
               >
                 {slot === "HUMAN" ? "Human" : slot}
@@ -365,7 +365,7 @@ function AutoNext({ state, dark }: { state: PublicStateRow; dark: boolean }) {
   const roundDone = (state.progress.completed[r] ?? 0) >= (state.progress.totals[r] ?? 0);
   const what = roundDone ? (state.current_round === 4 ? "The podium" : "Standings") : "Next question";
   return (
-    <p className={cn("mt-auto flex items-baseline gap-3 pt-6 text-[22px] font-light", dark ? "text-white/60" : "text-ink/55")}>
+    <p className={cn("mt-auto flex items-baseline gap-3 pt-6 text-[22px] font-light", dark ? "text-white/60" : "text-ink/60")}>
       {left === 0 ? `${what} coming up` : `${what} in`}
       {left !== null && left > 0 && <span className={cn("font-pixel text-[28px]", dark ? "text-white" : "text-ink")}>{left}</span>}
     </p>

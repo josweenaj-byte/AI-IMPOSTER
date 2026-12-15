@@ -45,7 +45,7 @@ export function PlayersTab() {
           <table className="w-full min-w-[52rem] border-collapse text-left">
             <caption className="sr-only">Players, in leaderboard order</caption>
             <thead>
-              <tr className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/55">
+              <tr className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/60">
                 <th scope="col" className="w-14 py-3.5 pl-6 pr-2 text-right font-medium">#</th>
                 <th scope="col" className="px-3 py-3.5 font-medium">Player</th>
                 <th scope="col" className="px-3 py-3.5 text-right font-medium">Score</th>
@@ -64,7 +64,7 @@ export function PlayersTab() {
                 const seen = lastSeen.get(p.id);
                 return (
                   <tr key={p.id} className="border-t border-line">
-                    <td className={cn("py-3 pl-6 pr-2 text-right font-pixel text-[1rem]", p.rank <= 3 ? "text-blue" : "text-ink/45")}>
+                    <td className={cn("py-3 pl-6 pr-2 text-right font-pixel text-[1rem]", p.rank <= 3 ? "text-blue" : "text-ink/60")}>
                       {p.rank}
                     </td>
                     <td className="px-3 py-3">
@@ -78,7 +78,7 @@ export function PlayersTab() {
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-[0.9375rem] font-medium">{p.name}</span>
-                          <span className={cn("block text-[0.75rem] font-light", on ? "text-blue-deep" : "text-ink/50")}>
+                          <span className={cn("block text-[0.75rem] font-light", on ? "text-blue-deep" : "text-ink/60")}>
                             {on ? "Online" : seen ? `Offline · seen ${ago(seen, clock)}` : "Offline"}
                           </span>
                         </span>
@@ -149,9 +149,9 @@ export function PlayersTab() {
 function Stat({ label, value, muted }: { label: string; value: number; muted?: boolean }) {
   return (
     <div>
-      <dt className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/55">{label}</dt>
+      <dt className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/60">{label}</dt>
       <dd className="mt-1.5">
-        <PixelNumber value={value} size="md" className={muted ? "text-ink/35" : ""} />
+        <PixelNumber value={value} size="md" className={muted ? "text-ink/60" : ""} />
       </dd>
     </div>
   );

@@ -161,3 +161,13 @@ export function nameKey(name: string): string {
 export function cleanName(name: string): string {
   return name.normalize("NFKC").replace(DISPLAY_STRIP, "").trim().replace(/\s+/g, " ").slice(0, NAME_MAX);
 }
+
+/**
+ * Who stands on the podium: the finalists, in leaderboard order (the board is already ranked by
+ * finale score when the finale is played). Falls back to everyone if nobody was qualified.
+ * Shared by the phone and the projector so both always show the same winners.
+ */
+export function podiumPool<T extends { qualified: boolean }>(board: T[]): T[] {
+  const finalists = board.filter((p) => p.qualified);
+  return finalists.length ? finalists : board;
+}

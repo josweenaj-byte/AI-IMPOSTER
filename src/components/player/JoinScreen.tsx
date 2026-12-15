@@ -97,9 +97,9 @@ export function JoinScreen({
             </motion.span>
             <span className="flex min-w-0 flex-col gap-1">
               <span className="truncate text-[1.5rem] font-light leading-tight tracking-[-0.03em]">
-                {trimmed || <span className="text-white/55">Your name</span>}
+                {trimmed || <span className="text-white/85">Your name</span>}
               </span>
-              <span className="text-[0.875rem] font-light text-white/80">
+              <span className="text-[0.875rem] font-light text-white/90">
                 {playerCount ? `${playerCount} ${playerCount === 1 ? "player" : "players"} in so far` : "Be the first one in"}
               </span>
             </span>
@@ -123,7 +123,7 @@ export function JoinScreen({
             }}
             error={problem?.where === "name" ? problem.message : undefined}
             trailing={
-              <span aria-hidden className="pr-2 font-pixel text-[0.75rem] tabular-nums text-ink/45">
+              <span aria-hidden className="pr-2 font-pixel text-[0.75rem] tabular-nums text-ink/60">
                 {NAME_MAX - name.length}
               </span>
             }

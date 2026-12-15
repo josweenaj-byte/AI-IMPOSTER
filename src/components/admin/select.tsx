@@ -34,7 +34,7 @@ export function Select({
           aria-describedby={hint ? `${id}-hint` : undefined}
           className={cn(
             "block w-full min-w-0 appearance-none rounded-[1rem] bg-white pl-4 pr-11 text-ink ring-1 ring-inset ring-line",
-            "outline-none transition-shadow duration-150 ease-out focus:ring-2 focus:ring-blue disabled:bg-paper-dim disabled:text-ink/50",
+            "outline-none transition-shadow duration-150 ease-out focus:ring-2 focus:ring-blue disabled:bg-paper-dim disabled:text-ink/60",
             size === "sm" ? "h-10 text-[0.875rem]" : "h-12 text-[1rem]",
           )}
           {...rest}

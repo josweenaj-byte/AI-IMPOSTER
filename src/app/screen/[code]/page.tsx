@@ -1,8 +1,8 @@
+import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import QRCode from "qrcode";
 import { RealtimeRoot } from "@/components/live/RealtimeRoot";
-import { NoGame } from "@/components/stage/no-game";
 import { StageApp } from "@/components/stage/StageApp";
 import { getEnv } from "@/lib/env";
 import { normalizeGameCode } from "@/lib/game/codes";
@@ -35,7 +35,7 @@ export default async function ScreenPage({ params }: PageProps<"/screen/[code]">
   const raw = (await params).code;
   const code = normalizeGameCode(raw);
   const game = code ? await getGameByCode(code) : null;
-  if (!code || !game) return <NoGame code={raw} />;
+  if (!code || !game) notFound();
 
   const [[state], leaderboard, { origin, host }] = await Promise.all([
     runLive(publicStateQuery(game.id)),

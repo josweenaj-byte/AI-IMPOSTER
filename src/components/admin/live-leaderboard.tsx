@@ -47,9 +47,9 @@ export function LiveLeaderboard({
           )}
         </p>
       </div>
-      {finaleScores && <p className="px-5 pb-2 text-[0.75rem] font-light text-ink/55">Finale points only.</p>}
+      {finaleScores && <p className="px-5 pb-2 text-[0.75rem] font-light text-ink/60">Finale points only.</p>}
       {rows.length === 0 ? (
-        <p className="border-t border-line px-5 py-10 text-center text-[0.875rem] font-light text-ink/55">
+        <p className="border-t border-line px-5 py-10 text-center text-[0.875rem] font-light text-ink/60">
           No players yet. Share the join code.
         </p>
       ) : (
@@ -58,7 +58,7 @@ export function LiveLeaderboard({
             const on = isOnline(p.id);
             return (
               <li key={p.id} className="flex items-center gap-3 border-b border-line px-5 py-2.5 last:border-b-0">
-                <span className={cn("w-6 shrink-0 text-right font-pixel text-[0.9375rem]", p.rank <= 3 ? "text-blue" : "text-ink/45")}>
+                <span className={cn("w-6 shrink-0 text-right font-pixel text-[0.9375rem]", p.rank <= 3 ? "text-blue" : "text-ink/60")}>
                   {p.rank}
                 </span>
                 <span className="relative shrink-0">
@@ -73,7 +73,7 @@ export function LiveLeaderboard({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[0.9375rem] font-medium leading-tight">{p.name}</span>
-                  <span className="block text-[0.75rem] font-light leading-tight text-ink/50">
+                  <span className="block text-[0.75rem] font-light leading-tight text-ink/60">
                     {on ? "Online" : "Offline"} · {p.correct_count}/{p.total_answered} right
                   </span>
                 </span>

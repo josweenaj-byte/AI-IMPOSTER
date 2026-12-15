@@ -44,7 +44,7 @@ export default async function AdminLoginPage({ searchParams }: PageProps<"/admin
           <LoginForm next={next} />
         </div>
       </section>
-      <p className="mt-6 text-[0.8125rem] font-light text-white/80">Players join from the game link, not here.</p>
+      <p className="mt-6 text-[0.8125rem] font-light text-white/90">Players join from the game link, not here.</p>
     </main>
   );
 }

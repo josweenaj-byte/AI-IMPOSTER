@@ -265,7 +265,7 @@ export function QuestionUploader({
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-[0.9375rem] font-medium">
             {count === 1 ? "Image" : `Images`}{" "}
-            <span className="font-light text-ink/55">
+            <span className="font-light text-ink/60">
               {ready}/{count}
             </span>
           </span>
@@ -306,7 +306,7 @@ export function QuestionUploader({
             />
           ))}
         </div>
-        <p className="text-[0.75rem] font-light text-ink/55">
+        <p className="text-[0.75rem] font-light text-ink/60">
           Drop images anywhere on this card. They&apos;re resized to 1600 px WebP before upload{totalBytes ? ` (${formatBytes(totalBytes)} in all)` : ""}.
         </p>
       </div>
@@ -329,7 +329,7 @@ export function QuestionUploader({
 
       <div className="flex flex-col gap-2">
         <label htmlFor={explId} className="text-[0.9375rem] font-medium">
-          Explanation <span className="font-light text-ink/55">(optional, shown at the reveal)</span>
+          Explanation <span className="font-light text-ink/60">(optional, shown at the reveal)</span>
         </label>
         <textarea
           id={explId}
@@ -431,7 +431,7 @@ function SlotTile({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          className="flex size-full flex-col items-center justify-center gap-2 text-ink/50 transition-colors hover:bg-blue-50/50 hover:text-blue"
+          className="flex size-full flex-col items-center justify-center gap-2 text-ink/60 transition-colors hover:bg-blue-50/50 hover:text-blue"
         >
           <ImagePlus aria-hidden className="size-6" strokeWidth={1.8} />
           <span className="text-[0.8125rem] font-medium">{single ? "Drop or choose an image" : `Image ${letter}`}</span>

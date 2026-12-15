@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { PixelNumber } from "@/components/ui/pixel-number";
 import { cn } from "@/lib/cn";
+import { podiumPool } from "@/lib/game/rules";
 import type { RankedRow } from "@/lib/game/types";
 import { EXPO, StageEyebrow, gsap, useGSAP } from "./stage-kit";
 
@@ -24,7 +25,8 @@ const CONFETTI_COLORS = ["#1a4ff1", "#fb87d0", "#ffffff", "#fcabde"];
  */
 export function PodiumScene({ rows, reduce }: { rows: RankedRow[]; reduce: boolean }) {
   const root = useRef<HTMLDivElement>(null);
-  const winners = rows.slice(0, 3);
+  // Finalists only (same pool as the phones), so a host-removed finalist never takes a step.
+  const winners = podiumPool(rows).slice(0, 3);
   const order: Place[] = winners.length >= 3 ? [2, 1, 3] : winners.length === 2 ? [2, 1] : [1];
 
   useGSAP(

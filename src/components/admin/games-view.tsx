@@ -68,7 +68,7 @@ export function GamesView({ initial, now: serverNow }: { initial: GameSummary[];
             <table className="w-full table-fixed border-collapse text-left">
               <caption className="sr-only">Games</caption>
               <thead>
-                <tr className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/55">
+                <tr className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/60">
                   <th scope="col" className="py-3.5 pl-5 pr-3 font-medium sm:pl-6">Game</th>
                   <th scope="col" className="w-[9.5rem] px-3 py-3.5 font-medium">Code</th>
                   <th scope="col" className="hidden w-[10.5rem] px-3 py-3.5 font-medium md:table-cell">Phase</th>
@@ -89,7 +89,7 @@ export function GamesView({ initial, now: serverNow }: { initial: GameSummary[];
                       >
                         {g.name}
                       </Link>
-                      <span className="mt-1 flex min-w-0 items-center gap-2 whitespace-nowrap text-[0.8125rem] font-light text-ink/55">
+                      <span className="mt-1 flex min-w-0 items-center gap-2 whitespace-nowrap text-[0.8125rem] font-light text-ink/60">
                         {g.rehearsal && (
                           <Chip tone="pink" size="sm">
                             Rehearsal
@@ -132,7 +132,7 @@ export function GamesView({ initial, now: serverNow }: { initial: GameSummary[];
                           onClick={() => setToDelete(g)}
                           aria-label={`Delete ${g.name}`}
                           title="Delete game"
-                          className="grid size-9 place-items-center rounded-full text-ink/50 transition-[color,background-color,transform] duration-150 ease-out hover:bg-pink-50 hover:text-pink-deep active:scale-[0.94] motion-reduce:active:scale-100"
+                          className="grid size-9 place-items-center rounded-full text-ink/60 transition-[color,background-color,transform] duration-150 ease-out hover:bg-pink-50 hover:text-pink-deep active:scale-[0.94] motion-reduce:active:scale-100"
                         >
                           <Trash2 aria-hidden className="size-4" strokeWidth={2.2} />
                         </button>

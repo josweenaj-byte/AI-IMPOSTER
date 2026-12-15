@@ -24,6 +24,8 @@
   --color-pink-deep: #c2308f;
   --color-pink-50: #fdedf8;
   --color-pink-soft: #fcabde;
+  /* The script word on white/paper: brand pink is 2.2:1 there; this is 3.3:1 (WCAG large text). */
+  --color-pink-script: #ec4fb4;
   --color-paper-dim: #f5f6fa;
 
   /* Fonts. The next/font variables are set on <html> in layout.tsx. */

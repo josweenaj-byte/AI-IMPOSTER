@@ -366,11 +366,8 @@ test("podium: Ana 1st and Ben 2nd on the stage and on every phone", async () => 
 });
 
 test("podium with a hand-picked finalist: the stage and the phones agree on 1st and 2nd", async () => {
-  // BUG (stage podium ignores finalists): src/components/stage/podium-scene.tsx takes
-  // `rows.slice(0, 3)` of ALL players, while the phone (PodiumScreen -> podiumPool in
-  // src/components/player/game-helpers.ts) ranks finalists only. When the host un-qualifies a
-  // player with points, the projector crowns someone who never played the finale.
-  test.fail();
+  // Regression: the stage once took the top 3 of ALL players, so a host-removed finalist with
+  // points was crowned on the projector. Both now use podiumPool (src/lib/game/rules.ts).
   await ensureHost();
   const g = await createGame(api, {
     name: `qa podium ${Date.now()}`,

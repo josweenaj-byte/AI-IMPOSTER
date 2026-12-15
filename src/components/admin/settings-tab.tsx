@@ -146,7 +146,7 @@ export function SettingsTab() {
           <table className="w-full min-w-[40rem] border-collapse text-left">
             <thead>
               <tr>
-                <th scope="col" className="w-[30%] py-4 pl-6 pr-3 text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/55">
+                <th scope="col" className="w-[30%] py-4 pl-6 pr-3 text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/60">
                   Per round
                 </th>
                 {ROUNDS.map((r) => (
@@ -168,7 +168,7 @@ export function SettingsTab() {
                 <tr key={key} className="border-t border-line">
                   <th scope="row" className="py-4 pl-6 pr-3 align-top font-normal">
                     <span className="block text-[0.9375rem] font-medium">{label}</span>
-                    <span className="mt-0.5 block text-[0.75rem] font-light leading-snug text-ink/55">{help}</span>
+                    <span className="mt-0.5 block text-[0.75rem] font-light leading-snug text-ink/60">{help}</span>
                   </th>
                   {KEYS.map((r) => (
                     <td key={r} className="px-2 py-4 align-top">
@@ -317,7 +317,7 @@ function NumberCell({
             error ? "ring-2 ring-pink-deep focus:ring-pink-deep" : changed ? "bg-blue-50/60 ring-blue/40" : "ring-line",
           )}
         />
-        <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[0.75rem] font-light text-ink/45">
+        <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[0.75rem] font-light text-ink/60">
           {unit}
         </span>
       </div>

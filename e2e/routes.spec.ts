@@ -91,9 +91,9 @@ test("/play/UNKNOWN is a real 404 with the way back", async ({ page }) => {
   expect((await page.goto("/play/not-a-code!"))?.status()).toBe(404);
 });
 
-test("/screen/UNKNOWN shows the no-game state (status recorded)", async ({ page }) => {
+test("/screen/UNKNOWN is a 404 with the no-game state", async ({ page }) => {
   const res = await page.goto(`/screen/${UNKNOWN}`);
-  test.info().annotations.push({ type: "status", description: `/screen/${UNKNOWN} -> ${res?.status()}` });
+  expect(res?.status()).toBe(404);
   await expect(page.getByRole("heading", { name: /No game at this code/i })).toBeVisible(WAIT);
   const ok = await page.goto(`/screen/${game.code}`);
   expect(ok?.status()).toBe(200);

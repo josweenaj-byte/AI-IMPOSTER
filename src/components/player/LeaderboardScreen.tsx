@@ -33,7 +33,7 @@ export function LeaderboardScreen({ state, board, meId }: { state: PublicStateRo
           </div>
           <p className="flex flex-col items-end gap-1.5 text-right">
             <PixelNumber value={meRow.display_score} countUp size="md" />
-            <span className="text-[0.875rem] font-light text-white/80">
+            <span className="text-[0.875rem] font-light text-white/90">
               points · {board.length} {board.length === 1 ? "player" : "players"}
             </span>
           </p>
@@ -48,7 +48,7 @@ export function LeaderboardScreen({ state, board, meId }: { state: PublicStateRo
 
       {pinned && (
         <div className="flex flex-col">
-          <p aria-hidden className="pb-1 text-center font-pixel text-[0.875rem] tracking-[0.3em] text-ink/40">
+          <p aria-hidden className="pb-1 text-center font-pixel text-[0.875rem] tracking-[0.3em] text-ink/60">
             ···
           </p>
           <ol aria-label="Your place" start={pinned.rank}>
@@ -73,7 +73,7 @@ function Row({ row, mine, i }: { row: RankedRow; mine: boolean; i: number }) {
         mine && "rounded-tile border-transparent bg-blue-50 ring-1 ring-inset ring-blue/30",
       )}
     >
-      <span className={cn("font-pixel text-[1.125rem] tabular-nums", row.rank <= 3 ? "text-blue" : "text-ink/55")}>{row.rank}</span>
+      <span className={cn("font-pixel text-[1.125rem] tabular-nums", row.rank <= 3 ? "text-blue" : "text-ink/60")}>{row.rank}</span>
       <Avatar id={row.avatar} size={32} />
       <span className={cn("truncate text-[1rem] tracking-[-0.01em]", mine ? "font-semibold" : "font-normal")}>
         {row.name}

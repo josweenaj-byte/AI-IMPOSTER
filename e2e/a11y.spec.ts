@@ -44,9 +44,6 @@ test.afterAll(async () => {
  *  - aria-prohibited-attr: aria-label on a <p> with no role, src/components/stage/lobby-scene.tsx
  *    (`data-in="code"` "Game code …").
  */
-test.beforeEach(() => {
-  test.fail(true, "serious axe violations (color-contrast on every page, aria-prohibited-attr on the stage lobby)");
-});
 
 type Finding = { id: string; impact: string; help: string; nodes: string[] };
 const moderate: Record<string, Finding[]> = {};
@@ -54,6 +51,25 @@ const moderate: Record<string, Finding[]> = {};
 async function audit(page: Page, label: string) {
   // Let entrance animations settle (reduced motion makes them short) before reading colours.
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+  // axe reads colours as rendered, so a fade-in caught half way reports false contrast failures:
+  // wait until no finite animation is running and nothing is left mid-fade.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const running = document
+            .getAnimations()
+            .filter((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity).length;
+          const fading = [...document.querySelectorAll<HTMLElement>("[style*='opacity']")].filter((el) => {
+            const o = Number(getComputedStyle(el).opacity);
+            return o > 0 && o < 1;
+          }).length;
+          return running + fading;
+        }),
+      { timeout: 10_000 },
+    )
+    .toBe(0)
+    .catch(() => undefined);
   const results = await new AxeBuilder({ page }).analyze();
   const pick = (levels: string[]): Finding[] =>
     results.violations

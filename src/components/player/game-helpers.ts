@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { ANSWER_GRACE_MS } from "@/lib/game/rules";
-import type { PublicStateRow, RankedRow, Slot } from "@/lib/game/types";
+import type { PublicStateRow, Slot } from "@/lib/game/types";
 
 /** Round names in the BeachHack voice. Round 4 is the finale (finalists only, speed bonus). */
 export const ROUND_LABEL: Record<number, { kicker: string; ask: string }> = {
@@ -39,10 +39,7 @@ export function ordinal(n: number): string {
 }
 
 /** The two podium places: finalists only once anyone has qualified (a host can hand-pick finalists). */
-export function podiumPool(board: RankedRow[]): RankedRow[] {
-  const finalists = board.filter((p) => p.qualified);
-  return finalists.length ? finalists : board;
-}
+export { podiumPool } from "@/lib/game/rules";
 
 const QUARTER = 250;
 

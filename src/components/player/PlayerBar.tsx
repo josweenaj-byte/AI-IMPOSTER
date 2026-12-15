@@ -49,12 +49,12 @@ export function PlayerBar({
         <Avatar id={avatar} size={36} />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[0.9375rem] font-medium leading-tight tracking-[-0.01em]">{name}</span>
-          <span className="font-pixel text-[0.6875rem] uppercase leading-tight tracking-[0.06em] text-ink/55">{code}</span>
+          <span className="font-pixel text-[0.6875rem] uppercase leading-tight tracking-[0.06em] text-ink/60">{code}</span>
         </div>
         {score !== null && (
           <span className="flex items-baseline gap-1.5" aria-label={`${score} points`}>
             <PixelNumber value={score} countUp size="sm" className="text-[1.125rem]" />
-            <span aria-hidden className="text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-ink/55">
+            <span aria-hidden className="text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-ink/60">
               pts
             </span>
           </span>

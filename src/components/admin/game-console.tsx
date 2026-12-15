@@ -172,12 +172,12 @@ function ConsoleHeader() {
                     "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:transition-[opacity,transform] after:duration-200 after:ease-out",
                     on
                       ? "text-ink after:bg-ink after:opacity-100"
-                      : "text-ink/55 after:scale-x-50 after:bg-ink after:opacity-0 hover:text-ink",
+                      : "text-ink/60 after:scale-x-50 after:bg-ink after:opacity-0 hover:text-ink",
                   )}
                 >
                   {t.label}
                   {count !== undefined && (
-                    <span className={cn("font-pixel text-[0.8125rem]", on ? "text-blue" : "text-ink/45")}>{count}</span>
+                    <span className={cn("font-pixel text-[0.8125rem]", on ? "text-blue" : "text-ink/60")}>{count}</span>
                   )}
                 </Link>
               </li>
@@ -207,7 +207,7 @@ function JoinLinks({ code }: { code: string }) {
       {links.map((l) => (
         <div key={l.path} className="flex items-center gap-2 rounded-tile py-2 pl-4 pr-2 ring-1 ring-inset ring-line">
           <div className="min-w-0">
-            <p className="text-[0.625rem] font-medium uppercase leading-none tracking-[0.14em] text-ink/55">{l.label}</p>
+            <p className="text-[0.625rem] font-medium uppercase leading-none tracking-[0.14em] text-ink/60">{l.label}</p>
             <a
               href={l.path}
               target="_blank"
@@ -215,7 +215,7 @@ function JoinLinks({ code }: { code: string }) {
               className="mt-1.5 inline-flex items-center gap-1 text-[0.875rem] font-medium leading-none text-ink underline-offset-4 hover:underline"
             >
               {l.path}
-              <ExternalLink aria-hidden className="size-3.5 text-ink/50" strokeWidth={2.2} />
+              <ExternalLink aria-hidden className="size-3.5 text-ink/60" strokeWidth={2.2} />
               <span className="sr-only">(opens in a new tab)</span>
             </a>
           </div>

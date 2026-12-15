@@ -73,7 +73,7 @@ export function LobbyScene({
           </span>
           <span className="block overflow-hidden pb-[0.12em]">
             <span data-in="line" className="block">
-              <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink">
+              <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink-script">
                 imposter
               </span>
             </span>
@@ -94,7 +94,7 @@ export function LobbyScene({
               <p className="text-[30px] font-light leading-tight tracking-[-0.02em] text-ink">
                 {count === 1 ? "player is in" : "players are in"}
               </p>
-              <p className="text-[18px] font-medium uppercase tracking-[0.14em] text-ink/45">Room for {MAX_PLAYERS}</p>
+              <p className="text-[18px] font-medium uppercase tracking-[0.14em] text-ink/60">Room for {MAX_PLAYERS}</p>
             </div>
           </div>
           <PlayerWall players={joined} reduce={reduce} />
@@ -120,7 +120,7 @@ export function LobbyScene({
           <p data-in="url" className="text-[26px] font-light tracking-[-0.01em] text-white/85">
             or open <span className="font-medium text-white">{joinHost}</span> and enter
           </p>
-          <p data-in="code" aria-label={`Game code ${state.code}`} className="flex gap-[0.04em] font-pixel font-medium leading-[0.85] text-white" style={{ fontSize: 148 }}>
+          <p data-in="code" role="group" aria-label={`Game code ${state.code}`} className="flex gap-[0.04em] font-pixel font-medium leading-[0.85] text-white" style={{ fontSize: 148 }}>
             {state.code.split("").map((ch, i) => (
               <span key={i} aria-hidden className="inline-block">
                 {ch}
@@ -139,7 +139,7 @@ function PlayerWall({ players, reduce }: { players: RankedRow[]; reduce: boolean
   const compact = players.length > 15;
   if (players.length === 0) {
     return (
-      <p className="mt-8 flex items-center gap-4 text-[28px] font-light text-ink/55">
+      <p className="mt-8 flex items-center gap-4 text-[28px] font-light text-ink/60">
         <span aria-hidden className="relative grid size-3 place-items-center">
           <span className="absolute inset-0 rounded-full bg-pink motion-safe:animate-live" />
           <span className="relative size-3 rounded-full bg-pink" />

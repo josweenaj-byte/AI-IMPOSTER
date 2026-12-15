@@ -22,7 +22,7 @@ function Status({ status, ground }: { status: LiveStatus; ground: StageGround })
         <span
           className={cn(
             "inline-flex items-center gap-2 text-[15px] font-medium uppercase tracking-[0.14em]",
-            ground === "ink" ? "text-white/35" : "text-ink/35",
+            ground === "ink" ? "text-white/60" : "text-ink/60",
           )}
         >
           <span aria-hidden className="relative grid size-2 place-items-center">

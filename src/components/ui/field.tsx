@@ -61,7 +61,7 @@ export function Field({
             "block w-full min-w-0 rounded-[1rem] bg-white text-ink ring-1 ring-inset ring-line",
             "placeholder:text-ink/35 transition-shadow duration-150 ease-out",
             "outline-none focus:ring-2 focus:ring-blue",
-            "disabled:bg-paper-dim disabled:text-ink/50",
+            "disabled:bg-paper-dim disabled:text-ink/60",
             invalid && "ring-2 ring-pink-deep focus:ring-pink-deep",
             size === "lg" ? "h-16 px-5 text-[1.375rem]" : "h-12 px-4 text-[1rem]",
             pixel && "font-pixel uppercase tracking-[0.18em] placeholder:tracking-[0.18em]",

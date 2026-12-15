@@ -94,7 +94,7 @@ export function LeaderboardScene({
           </span>
           <span className="block overflow-hidden pb-[0.14em]">
             <span data-in="line" className="block">
-              <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink">
+              <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink-script">
                 ahead
               </span>
             </span>
@@ -109,7 +109,7 @@ export function LeaderboardScene({
       </div>
 
       {top.length === 0 ? (
-        <p className="self-center text-[40px] font-light text-ink/50">No players yet.</p>
+        <p className="self-center text-[40px] font-light text-ink/60">No players yet.</p>
       ) : (
         <ol aria-label="Top players" className="flex flex-col justify-center gap-2">
           {shown.map((row, i) => {
@@ -137,7 +137,7 @@ export function LeaderboardScene({
                   <Movement move={move} visible={settled && Boolean(prev)} onBlue={first} />
                   <Avatar id={row.avatar} size={60} />
                   <span className="truncate text-[34px] font-light tracking-[-0.025em]">{row.name}</span>
-                  <span className={cn("text-[17px] font-medium uppercase tracking-[0.14em]", first ? "text-white/70" : "text-ink/45")}>
+                  <span className={cn("text-[17px] font-medium uppercase tracking-[0.14em]", first ? "text-white/70" : "text-ink/60")}>
                     {row.correct_count} correct
                   </span>
                   <PixelNumber value={score} countUp className="text-right" style={{ fontSize: 50 }} />
@@ -158,7 +158,7 @@ function Movement({ move, visible, onBlue }: { move: number; visible: boolean; o
       className={cn(
         "inline-flex items-center gap-0.5 font-pixel text-[24px] leading-none transition-opacity duration-500",
         visible ? "opacity-100" : "opacity-0",
-        move > 0 ? (onBlue ? "text-white" : "text-blue") : onBlue ? "text-white/60" : "text-ink/40",
+        move > 0 ? (onBlue ? "text-white" : "text-blue") : onBlue ? "text-white/60" : "text-ink/60",
       )}
       aria-label={move > 0 ? `Up ${move}` : move < 0 ? `Down ${-move}` : undefined}
     >
@@ -183,7 +183,7 @@ function Movement({ move, visible, onBlue }: { move: number; visible: boolean; o
 function RoundTrack({ state }: { state: PublicStateRow }) {
   return (
     <div data-in="lead" className="mt-auto">
-      <p className="text-[17px] font-medium uppercase tracking-[0.16em] text-ink/45">Rounds</p>
+      <p className="text-[17px] font-medium uppercase tracking-[0.16em] text-ink/60">Rounds</p>
       <ol className="mt-4 flex gap-3">
         {[1, 2, 3, 4].map((r) => {
           const total = state.progress.totals[String(r)] ?? 0;
@@ -194,7 +194,7 @@ function RoundTrack({ state }: { state: PublicStateRow }) {
               aria-label={`Round ${r}${done ? ", played" : ""}`}
               className={cn(
                 "grid h-[72px] w-[96px] place-items-center rounded-[18px] font-pixel text-[30px] leading-none",
-                done ? "bg-blue text-white" : r === 4 ? "bg-ink text-pink" : "bg-paper-dim text-ink/45",
+                done ? "bg-blue text-white" : r === 4 ? "bg-ink text-pink" : "bg-paper-dim text-ink/60",
               )}
             >
               {r === 4 ? "F" : `R${r}`}
