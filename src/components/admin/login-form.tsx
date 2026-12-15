@@ -43,7 +43,7 @@ export function LoginForm({ next }: { next: string }) {
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
       if (apiErr?.status === 429) {
-        setError({ message: "Too many attempts. Wait 15 minutes, then try again.", locked: true });
+        setError({ message: "Too many attempts. Wait 10 minutes, then try again.", locked: true });
       } else if (apiErr?.status === 401) {
         setError({ message: "Wrong username or password.", locked: false });
         setPassword("");

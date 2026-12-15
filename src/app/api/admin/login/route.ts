@@ -26,7 +26,7 @@ export const POST = handle(async (req: Request) => {
   const { username, password } = await parseJson(req, body);
   const key = loginKey(clientIp(req), username);
   if (!(await rateLimit(key, LOGIN_LIMIT, LOGIN_WINDOW_SEC))) {
-    throw new HttpError(429, "TOO_MANY_ATTEMPTS", "Too many attempts. Try again in 15 minutes.");
+    throw new HttpError(429, "TOO_MANY_ATTEMPTS", "Too many attempts. Try again in 10 minutes.");
   }
   if (!(await checkAdminCredentials(username, password))) {
     throw new HttpError(401, "INVALID_CREDENTIALS", "Wrong username or password.");
