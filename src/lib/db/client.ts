@@ -17,7 +17,8 @@ export function getDb(): Db {
   if (globalForDb.__aiImposterDb) return globalForDb.__aiImposterDb;
   const pool = new Pool({
     connectionString: getEnv().databaseUrl,
-    max: 8,
+    // Neon's pooled endpoint (PgBouncer) multiplexes these; 20 lets 30 phones answer in parallel.
+    max: 20,
     idleTimeoutMillis: 10_000,
   });
   globalForDb.__aiImposterPool = pool;

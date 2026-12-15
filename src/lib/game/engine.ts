@@ -303,24 +303,36 @@ export async function joinGame({
     if ((g.phase as Phase) === "FINALE_PODIUM") throw new HttpError(409, "GAME_FINISHED", "This game has finished.");
     const key = nameKey(clean);
 
-    const [holder] = await t
-      .select({ id: player.id, last_seen_at: playerPresence.last_seen_at })
-      .from(player)
-      .leftJoin(playerPresence, eq(playerPresence.player_id, player.id))
-      .where(and(eq(player.game_id, g.id), eq(player.name_key, key)));
+    // One round trip for both checks: who holds this name (and when they were last seen), and how
+    // many players there are. The game row lock above keeps both true until we commit.
+    const check = await t.execute<{ n: number; holder_seen_ms: number | null; holder: boolean }>(sql`
+      SELECT (SELECT count(*)::int FROM player WHERE game_id = ${g.id}) AS n,
+             EXISTS (SELECT 1 FROM player WHERE game_id = ${g.id} AND name_key = ${key}) AS holder,
+             (SELECT (extract(epoch from pp.last_seen_at) * 1000)::float8
+                FROM player p2 JOIN player_presence pp ON pp.player_id = p2.id
+               WHERE p2.game_id = ${g.id} AND p2.name_key = ${key}) AS holder_seen_ms`);
+    const { n, holder, holder_seen_ms } = check.rows[0];
     if (holder) {
-      const seen = holder.last_seen_at ? new Date(holder.last_seen_at).getTime() : 0;
+      const seen = holder_seen_ms === null ? 0 : Number(holder_seen_ms);
       if (now - seen < PRESENCE_WINDOW_MS) {
         throw new HttpError(409, "NAME_IN_USE", "That name is playing right now. Pick another one.");
       }
       throw new HttpError(409, "NAME_TAKEN", "That name is taken. If it's yours, rejoin from the phone you used.");
     }
-
-    const [{ n }] = await t.select({ n: count() }).from(player).where(eq(player.game_id, g.id));
     if (Number(n) >= MAX_PLAYERS) throw new HttpError(409, "GAME_FULL", `This game is full (${MAX_PLAYERS} players).`);
 
-    const [row] = await t.insert(player).values({ game_id: g.id, name: clean, name_key: key, avatar }).returning();
-    await touchPresence(t, row.id, g.id);
+    // Player and presence in one statement.
+    const inserted = await t.execute<Player>(sql`
+      WITH ins AS (
+        INSERT INTO player (game_id, name, name_key, avatar)
+        VALUES (${g.id}, ${clean}, ${key}, ${avatar})
+        RETURNING *
+      ), pres AS (
+        INSERT INTO player_presence (player_id, game_id, last_seen_at)
+        SELECT id, ${g.id}, now() FROM ins
+      )
+      SELECT * FROM ins`);
+    const row = inserted.rows[0];
     return { player: row, token: await signPlayerToken({ gameId: g.id, playerId: row.id }), gameId: g.id, rejoined: false };
   });
 }
@@ -374,61 +386,128 @@ export async function toggleFinalist(gameId: string, playerId: string): Promise<
 
 export type SubmitResult = { choice: string; responseMs: number; duplicate: boolean; revealed: boolean };
 
+type AnswerRow = {
+  phase: Phase;
+  timer_expired: boolean;
+  question_ends_at: Date | null;
+  active_question_id: string | null;
+  current_round: number;
+  active_options: { slot: string }[];
+  auto_run: boolean;
+  settings: unknown;
+  now_ms: number;
+  player_id: string | null;
+  qualified: boolean | null;
+  inserted: { choice: string; response_ms: number } | null;
+  existing: { choice: string; response_ms: number } | null;
+};
+
+/**
+ * One statement, one round trip, no exclusive lock: 30 phones answering at once run in parallel.
+ * `FOR SHARE` on the game row still orders every answer against a reveal (which takes
+ * `FOR UPDATE`), so an answer either lands before the reveal scores it or sees the question closed.
+ * The open/finalist/option checks live in the INSERT's WHERE; when nothing is inserted, the same
+ * row tells us why. First answer locks (`ON CONFLICT DO NOTHING`).
+ */
 export async function submitAnswer(gameId: string, playerId: string, choice: string): Promise<SubmitResult> {
+  const res = await getDb().execute<AnswerRow>(sql`
+    WITH g AS (
+      SELECT id, phase, timer_expired, question_ends_at, question_started_at, active_question_id,
+             current_round, active_options, auto_run, settings,
+             (extract(epoch from now()) * 1000)::float8 AS now_ms
+      FROM game WHERE id = ${gameId} FOR SHARE
+    ),
+    p AS (SELECT id, qualified FROM player WHERE id = ${playerId} AND game_id = ${gameId}),
+    ins AS (
+      INSERT INTO answer (question_id, player_id, game_id, choice, response_ms)
+      SELECT g.active_question_id, p.id, g.id, ${choice},
+             greatest(0, round(g.now_ms - extract(epoch from coalesce(g.question_started_at, now())) * 1000))::int
+      FROM g, p
+      WHERE g.phase = 'QUESTION' AND NOT g.timer_expired
+        AND g.active_question_id IS NOT NULL AND g.question_ends_at IS NOT NULL
+        AND g.now_ms <= extract(epoch from g.question_ends_at) * 1000 + ${ANSWER_GRACE_MS}
+        AND (g.current_round <> 4 OR p.qualified)
+        AND g.active_options @> jsonb_build_array(jsonb_build_object('slot', ${choice}::text))
+      ON CONFLICT (question_id, player_id) DO NOTHING
+      RETURNING choice, response_ms
+    ),
+    pres AS (
+      INSERT INTO player_presence (player_id, game_id, last_seen_at)
+      SELECT p.id, ${gameId}, now() FROM p
+      ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
+    )
+    SELECT g.phase, g.timer_expired, g.question_ends_at, g.active_question_id, g.current_round,
+           g.active_options, g.auto_run, g.settings, g.now_ms,
+           p.id AS player_id, p.qualified,
+           (SELECT json_build_object('choice', i.choice, 'response_ms', i.response_ms) FROM ins i) AS inserted,
+           (SELECT json_build_object('choice', a.choice, 'response_ms', a.response_ms)
+              FROM answer a WHERE a.question_id = g.active_question_id AND a.player_id = p.id) AS existing
+    FROM g LEFT JOIN p ON true`);
+
+  const row = res.rows[0];
+  if (!row) throw new HttpError(404, "GAME_NOT_FOUND", "That game doesn't exist.");
+  if (!row.player_id) throw new HttpError(401, "PLAYER_UNKNOWN", "You're no longer in this game. Join again.");
+
+  if (row.inserted) {
+    const revealed =
+      row.auto_run && settingsOf({ settings: row.settings as Game["settings"] }).fastAdvanceWhenAllAnswered && row.active_question_id
+        ? await maybeFastAdvance(gameId, row.active_question_id)
+        : false;
+    return { choice: row.inserted.choice, responseMs: Number(row.inserted.response_ms), duplicate: false, revealed };
+  }
+  const now = Number(row.now_ms);
+  if (!row.active_question_id || !isAnswerOpen({ phase: row.phase, timerExpired: row.timer_expired, endsAt: row.question_ends_at, now })) {
+    throw new HttpError(409, "ANSWER_CLOSED", "Time's up. Answers are locked.");
+  }
+  if (row.current_round === 4 && !row.qualified) {
+    throw new HttpError(403, "NOT_FINALIST", "Only finalists answer in the finale. Enjoy the show!");
+  }
+  if (!row.active_options.some((o) => o.slot === choice)) {
+    throw new HttpError(400, "INVALID_CHOICE", "That isn't one of the options.");
+  }
+  // Open and valid, so nothing was inserted because the first answer already locked. `existing`
+  // comes from the statement's snapshot (only ever an earlier answer); if a concurrent duplicate
+  // committed after that snapshot, read it now.
+  if (row.existing) {
+    return { choice: row.existing.choice, responseMs: Number(row.existing.response_ms), duplicate: true, revealed: false };
+  }
+  const [first] = await getDb()
+    .select({ choice: answer.choice, response_ms: answer.response_ms })
+    .from(answer)
+    .where(and(eq(answer.question_id, row.active_question_id), eq(answer.player_id, playerId)));
+  if (first) return { choice: first.choice, responseMs: first.response_ms, duplicate: true, revealed: false };
+  throw new HttpError(409, "ANSWER_CLOSED", "Time's up. Answers are locked.");
+}
+
+const ALL_ANSWERED_SQL = (gameId: string, questionId: string) => sql`
+  SELECT count(*)::int AS eligible, count(a.player_id)::int AS answered
+  FROM game g
+  JOIN player p ON p.game_id = g.id
+  JOIN player_presence pp ON pp.player_id = p.id
+  LEFT JOIN answer a ON a.player_id = p.id AND a.question_id = ${questionId}
+  WHERE g.id = ${gameId}
+    AND (g.current_round <> 4 OR p.qualified)
+    AND pp.last_seen_at > now() - make_interval(secs => ${PRESENCE_WINDOW_MS / 1000}::int)`;
+
+async function allAnswered(db: Pick<Tx, "execute">, gameId: string, questionId: string): Promise<boolean> {
+  const res = await db.execute<{ eligible: number; answered: number }>(ALL_ANSWERED_SQL(gameId, questionId));
+  const { eligible, answered } = res.rows[0] ?? { eligible: 0, answered: 0 };
+  return Number(eligible) > 0 && Number(answered) >= Number(eligible);
+}
+
+/**
+ * Auto-run "everyone answered → reveal now". Checked without a lock first (cheap, runs after every
+ * answer); only when it looks complete do we take the game lock, re-check under it and reveal once.
+ */
+async function maybeFastAdvance(gameId: string, questionId: string): Promise<boolean> {
+  if (!(await allAnswered(getDb(), gameId, questionId))) return false;
   return tx(async (t) => {
     const { g, now } = await lockGame(t, gameId);
-    const [p] = await t
-      .select({ id: player.id, qualified: player.qualified })
-      .from(player)
-      .where(and(eq(player.id, playerId), eq(player.game_id, g.id)));
-    if (!p) throw new HttpError(401, "PLAYER_UNKNOWN", "You're no longer in this game. Join again.");
-
-    if (!g.active_question_id || !isAnswerOpen({ phase: g.phase as Phase, timerExpired: g.timer_expired, endsAt: g.question_ends_at, now })) {
-      throw new HttpError(409, "ANSWER_CLOSED", "Time's up. Answers are locked.");
-    }
-    if (g.current_round === 4 && !p.qualified) {
-      throw new HttpError(403, "NOT_FINALIST", "Only finalists answer in the finale. Enjoy the show!");
-    }
-    if (!g.active_options.some((o) => o.slot === choice)) {
-      throw new HttpError(400, "INVALID_CHOICE", "That isn't one of the options.");
-    }
-
-    const started = g.question_started_at ? new Date(g.question_started_at).getTime() : now;
-    const responseMs = Math.max(0, Math.round(now - started));
-    const inserted = await t
-      .insert(answer)
-      .values({ question_id: g.active_question_id, player_id: p.id, game_id: g.id, choice, response_ms: responseMs })
-      .onConflictDoNothing()
-      .returning({ choice: answer.choice, response_ms: answer.response_ms });
-    await touchPresence(t, p.id, g.id);
-
-    if (inserted.length === 0) {
-      // First answer locks: report the one already stored.
-      const [first] = await t
-        .select({ choice: answer.choice, response_ms: answer.response_ms })
-        .from(answer)
-        .where(and(eq(answer.question_id, g.active_question_id), eq(answer.player_id, p.id)));
-      return { choice: first.choice, responseMs: first.response_ms, duplicate: true, revealed: false };
-    }
-
-    let revealed = false;
-    const settings = settingsOf(g);
-    if (settings.fastAdvanceWhenAllAnswered && g.auto_run) {
-      const res = await t.execute<{ eligible: number; answered: number }>(sql`
-        SELECT count(*)::int AS eligible, count(a.player_id)::int AS answered
-        FROM player p
-        JOIN player_presence pp ON pp.player_id = p.id
-        LEFT JOIN answer a ON a.player_id = p.id AND a.question_id = ${g.active_question_id}
-        WHERE p.game_id = ${g.id}
-          AND (${g.current_round}::int <> 4 OR p.qualified)
-          AND pp.last_seen_at > now() - make_interval(secs => ${PRESENCE_WINDOW_MS / 1000}::int)`);
-      const { eligible, answered } = res.rows[0] ?? { eligible: 0, answered: 0 };
-      if (Number(eligible) > 0 && Number(answered) >= Number(eligible)) {
-        await doReveal(t, g, now, { schedule: true });
-        revealed = true;
-      }
-    }
-    return { choice: inserted[0].choice, responseMs: inserted[0].response_ms, duplicate: false, revealed };
+    if (g.phase !== "QUESTION" || g.active_question_id !== questionId || !g.auto_run) return false;
+    if (!settingsOf(g).fastAdvanceWhenAllAnswered) return false;
+    if (!(await allAnswered(t, gameId, questionId))) return false;
+    await doReveal(t, g, now, { schedule: true });
+    return true;
   });
 }
 
