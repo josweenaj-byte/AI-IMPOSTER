@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { ImageRejectedError, MAX_UPLOAD_BYTES, processImage } from "@/lib/images/process";
+import { ImageRejectedError, MAX_UPLOAD_BYTES, processImage, processQuestionImages } from "@/lib/images/process";
 
 describe("processImage", () => {
   it("re-encodes to WebP and strips EXIF, XMP and ICC metadata", async () => {
@@ -31,6 +31,27 @@ describe("processImage", () => {
     expect(await processImage(big)).toMatchObject({ width: 1600, height: 500 });
     const small = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#000" } }).png().toBuffer();
     expect(await processImage(small)).toMatchObject({ width: 300, height: 200 });
+  });
+
+  it("gives every image of a question the same pixel size, channels and encoding", async () => {
+    const inputs = await Promise.all([
+      sharp({ create: { width: 2400, height: 1350, channels: 3, background: "#1a4ff1" } }).jpeg({ quality: 95 }).toBuffer(),
+      sharp({ create: { width: 1024, height: 1024, channels: 4, background: { r: 251, g: 135, b: 208, alpha: 0.5 } } }).png().toBuffer(),
+      sharp({ create: { width: 600, height: 900, channels: 3, background: "#ffffff" } }).webp({ quality: 40 }).toBuffer(),
+      sharp({ create: { width: 320, height: 240, channels: 3, background: "#0a0a0a" } }).png().toBuffer(),
+    ]);
+    const out = await processQuestionImages(inputs);
+    // Common box: the widest (1600 after fitting) by the tallest (1024) among the fitted images.
+    expect(out.map((o) => [o.width, o.height])).toEqual(Array(4).fill([1600, 1024]));
+    for (const o of out) {
+      const meta = await sharp(o.bytes).metadata();
+      expect(meta).toMatchObject({ format: "webp", width: 1600, height: 1024, channels: 3, hasAlpha: false });
+      expect(meta.exif).toBeUndefined();
+      expect(meta.icc).toBeUndefined();
+    }
+    // Letterboxed onto the ink canvas: the 1024x1024 image is pillarboxed.
+    const { data } = await sharp(out[1].bytes).raw().toBuffer({ resolveWithObject: true });
+    expect([data[0], data[1], data[2]].every((v) => v < 24)).toBe(true);
   });
 
   it("rejects non-images and files over 4 MB", async () => {
