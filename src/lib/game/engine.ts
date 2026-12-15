@@ -197,8 +197,8 @@ export async function listGames() {
       phase: game.phase,
       current_round: game.current_round,
       created_at: game.created_at,
-      player_count: sql<number>`(SELECT count(*)::int FROM player p WHERE p.game_id = ${game.id})`.mapWith(Number),
-      question_count: sql<number>`(SELECT count(*)::int FROM question q WHERE q.game_id = ${game.id})`.mapWith(Number),
+      player_count: sql<number>`(SELECT count(*)::int FROM player p WHERE p.game_id = "game"."id")`.mapWith(Number),
+      question_count: sql<number>`(SELECT count(*)::int FROM question q WHERE q.game_id = "game"."id")`.mapWith(Number),
     })
     .from(game)
     .orderBy(desc(game.created_at));
