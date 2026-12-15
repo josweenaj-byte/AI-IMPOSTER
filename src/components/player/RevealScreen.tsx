@@ -8,37 +8,64 @@ import type { MeRow, PublicStateRow, Slot } from "@/lib/game/types";
 import { cn } from "@/lib/cn";
 import { choiceName, questionNumber, roundLabel } from "./game-helpers";
 import { EASE_HOUSE, Rise, Screen } from "./motion";
+import { useHaptic } from "./useCelebrate";
 
-type Outcome = "right" | "wrong" | "missed" | "watching";
+type Outcome = "right" | "wrong" | "missed" | "watching" | "checking";
+
+/**
+ * Right or wrong, from data that is already public when the reveal lands: your choice against the
+ * revealed correct slot (binary rounds compare "AI"/"HUMAN" the same way). The `me` row scores a
+ * moment later, so it only decides when there is no reveal to compare with; until then "checking".
+ */
+export function revealOutcome({
+  spectator,
+  choice,
+  correct,
+  serverIsCorrect,
+}: {
+  spectator: boolean;
+  choice: Slot | null;
+  correct: Slot | null;
+  serverIsCorrect: boolean | null;
+}): Outcome {
+  if (spectator) return "watching";
+  if (!choice) return "missed";
+  if (correct) return choice === correct ? "right" : "wrong";
+  if (serverIsCorrect === null) return "checking";
+  return serverIsCorrect ? "right" : "wrong";
+}
 
 /** The answer, how you did, how the room voted, and why. */
 export function RevealScreen({
   code,
   state,
   me,
+  localPick,
   spectator,
   watermark,
 }: {
   code: string;
   state: PublicStateRow;
   me: MeRow | null;
+  /** The answer this phone sent and the server accepted, in case the `me` row hasn't caught up. */
+  localPick?: { qid: string; choice: Slot } | null;
   spectator: boolean;
   watermark: string;
 }) {
   const reveal = state.reveal;
   const qid = state.active_question_id;
   const mine = me && me.answer_question_id === qid ? me : null;
-  const outcome: Outcome = spectator
-    ? "watching"
-    : !mine?.answer_choice
-      ? "missed"
-      : mine.answer_is_correct
-        ? "right"
-        : "wrong";
+  const choice = mine?.answer_choice ?? (localPick && localPick.qid === qid ? localPick.choice : null);
+  const correct = reveal?.correctSlot ?? null;
+  const outcome = revealOutcome({ spectator, choice, correct, serverIsCorrect: mine?.answer_is_correct ?? null });
+  // Points land with the scored `me` row, a beat after the reveal: null until then.
+  const points = mine?.answer_points ?? null;
+  // One buzz per run of a question (a replay gets a new start time), however often this remounts.
+  const runKey = `${qid}:${state.question_started_at ? new Date(state.question_started_at).getTime() : 0}`;
+  useHaptic(outcome === "right", `right:${state.id}:${runKey}`);
   const label = roundLabel(state.current_round);
   const { n, total } = questionNumber(state);
   const binary = state.active_type === "binary";
-  const correct = reveal?.correctSlot ?? null;
   const mirror = state.public_settings?.mirrorImagesToPlayers ?? false;
   // The picture to show with the answer: the AI one for pick rounds, the only one for binary.
   const pictureSlot = binary ? "A" : correct;
@@ -56,7 +83,7 @@ export function RevealScreen({
       </div>
 
       <Rise>
-        <ResultCard outcome={outcome} points={mine?.answer_points ?? 0} streak={me?.streak ?? 0} yourChoice={mine?.answer_choice ?? null} />
+        <ResultCard outcome={outcome} points={points} streak={points === null ? 0 : (me?.streak ?? 0)} yourChoice={choice} />
       </Rise>
 
       <Rise i={1} className="flex items-center gap-4 rounded-panel bg-paper-dim p-5">
@@ -91,7 +118,7 @@ export function RevealScreen({
             options={state.active_options.map((o) => o.slot)}
             counts={reveal.voteCounts}
             correct={correct}
-            mine={mine?.answer_choice ?? null}
+            mine={choice}
           />
         </Rise>
       )}
@@ -106,7 +133,30 @@ export function RevealScreen({
   );
 }
 
-function ResultCard({ outcome, points, streak, yourChoice }: { outcome: Outcome; points: number; streak: number; yourChoice: Slot | null }) {
+function ResultCard({
+  outcome,
+  points,
+  streak,
+  yourChoice,
+}: {
+  outcome: Outcome;
+  /** null while the server is still scoring. */
+  points: number | null;
+  streak: number;
+  yourChoice: Slot | null;
+}) {
+  if (outcome === "checking") {
+    return (
+      <div role="status" className="flex flex-col gap-3 rounded-panel bg-paper-dim p-6">
+        <Heading as="h1" size="lg">
+          Checking your answer
+        </Heading>
+        <p className="text-[1rem] font-light text-ink/70">
+          You said <span className="font-medium text-ink">{yourChoice ? choiceName(yourChoice) : "—"}</span>. The answer is on its way.
+        </p>
+      </div>
+    );
+  }
   if (outcome === "watching") {
     return (
       <div className="rounded-panel bg-pink p-6 text-ink">
@@ -129,11 +179,7 @@ function ResultCard({ outcome, points, streak, yourChoice }: { outcome: Outcome;
             </Chip>
           )}
         </div>
-        <p className="flex items-baseline gap-2" aria-label={`${points} points`}>
-          <span aria-hidden className="font-pixel text-[2.5rem] leading-none text-white/70">+</span>
-          <PixelNumber value={points} countUp size="xl" className="text-[4.5rem]" />
-          <span className="text-[1rem] font-light text-white/80">points</span>
-        </p>
+        <PointsLine points={points} />
       </div>
     );
   }
@@ -156,6 +202,42 @@ function ResultCard({ outcome, points, streak, yourChoice }: { outcome: Outcome;
       </Heading>
       <p className="text-[1rem] font-light text-ink/70">No answer in time. Be quick on the next.</p>
     </div>
+  );
+}
+
+/**
+ * "+ 120 points". While the server is still scoring, a quiet pulse of three dots holds the place;
+ * the number then counts up from 0 (it's mounted at 0, hidden, so the tween has a start).
+ */
+function PointsLine({ points }: { points: number | null }) {
+  const scoring = points === null;
+  return (
+    <p className="flex items-baseline gap-2" aria-live="polite">
+      <span aria-hidden className="font-pixel text-[2.5rem] leading-none text-white/70">
+        +
+      </span>
+      <span className="relative inline-flex">
+        <PixelNumber
+          value={points ?? 0}
+          countUp
+          size="xl"
+          aria-hidden={scoring}
+          className={cn("text-[4.5rem] transition-opacity duration-300 ease-out", scoring && "opacity-0")}
+        />
+        {scoring && (
+          <span aria-hidden className="absolute inset-y-0 left-0 flex items-center gap-1.5">
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                className="size-2.5 rounded-[2px] bg-white/55 motion-safe:animate-pulse"
+                style={{ animationDelay: `${i * 160}ms` }}
+              />
+            ))}
+          </span>
+        )}
+      </span>
+      <span className="text-[1rem] font-light text-white/80">{scoring ? <span className="sr-only">Adding up your </span> : null}points</span>
+    </p>
   );
 }
 

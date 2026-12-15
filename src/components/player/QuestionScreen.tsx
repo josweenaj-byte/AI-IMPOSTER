@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronRight, Eye, Maximize2 } from "lucide-react";
 import { Countdown, Eyebrow, Heading, Label, PixelNumber } from "@/components/ui";
@@ -30,6 +30,7 @@ export function QuestionScreen({
   now,
   watermark,
   spectator,
+  onAnswered,
 }: {
   code: string;
   state: PublicStateRow;
@@ -38,6 +39,8 @@ export function QuestionScreen({
   now: () => number;
   watermark: string;
   spectator: boolean;
+  /** The server accepted (or already had) this phone's answer for `qid`. */
+  onAnswered?: (qid: string, choice: Slot) => void;
 }) {
   const reduce = useReducedMotion();
   const qid = state.active_question_id ?? "";
@@ -48,6 +51,9 @@ export function QuestionScreen({
   const [settledQid, setSettledQid] = useState<string | null>(null);
   const [error, setError] = useState<{ qid: string; message: string } | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
+  // The question an answer is already on its way for. A ref, not state, so two taps inside one
+  // frame (before React re-renders the buttons as disabled) still send only one request.
+  const sending = useRef<string | null>(null);
 
   const serverChoice = me && me.answer_question_id === qid ? me.answer_choice : null;
   const localChoice = pick?.qid === qid ? pick.choice : null;
@@ -57,15 +63,20 @@ export function QuestionScreen({
 
   const answer = useCallback(
     (choice: Slot) => {
-      if (!qid || myChoice || !open || spectator) return;
+      if (!qid || myChoice || !open || spectator || sending.current === qid) return;
+      sending.current = qid;
       setPick({ qid, choice });
       setError(null);
       setZoom(null);
       navigator.vibrate?.(12);
       window.setTimeout(() => setSettledQid(qid), reduce ? 0 : PRESS_HOLD_MS);
       submitAnswer(code, token, choice)
-        .then((res) => setPick({ qid, choice: res.choice }))
+        .then((res) => {
+          setPick({ qid, choice: res.choice });
+          onAnswered?.(qid, res.choice);
+        })
         .catch((err: unknown) => {
+          sending.current = null;
           setPick(null);
           setSettledQid(null);
           const message =
@@ -79,7 +90,7 @@ export function QuestionScreen({
           setError({ qid, message });
         });
     },
-    [qid, myChoice, open, spectator, reduce, code, token],
+    [qid, myChoice, open, spectator, reduce, code, token, onAnswered],
   );
 
   const label = roundLabel(state.current_round);

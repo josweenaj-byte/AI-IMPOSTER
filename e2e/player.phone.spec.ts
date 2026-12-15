@@ -122,3 +122,36 @@ test("an answer locks once and survives a reload", async ({ page }) => {
   await expect(after.or(reveal).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Human\b/ })).toHaveCount(0);
 });
+
+test("a right answer never flashes 'Wrong' on the reveal", async ({ page }) => {
+  // Out of any running question, then a fresh player on a fresh run of a round 1 question.
+  const state = async () =>
+    ((await (await admin.get(`/api/admin/games/${gameId}`)).json()) as { game: { phase: string; active_correct_slot: string | null } }).game;
+  if ((await state()).phase === "QUESTION") await admin.post(`/api/admin/games/${gameId}/actions`, { data: { action: "reveal" } });
+  await joinAs(page, "Sharp");
+
+  // Record every text the result card ever shows, from before the reveal lands.
+  await page.evaluate(() => {
+    const w = window as unknown as { __sawWrong: boolean };
+    w.__sawWrong = false;
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("It fooled you")) w.__sawWrong = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+
+  const { questions } = (await (await admin.get(`/api/admin/games/${gameId}/questions`)).json()) as { questions: { id: string; round: number }[] };
+  const q = questions.find((x) => x.round === 1);
+  expect(q, "a round 1 question").toBeTruthy();
+  expect((await admin.post(`/api/admin/games/${gameId}/actions`, { data: { action: "start_question", questionId: q!.id } })).ok()).toBeTruthy();
+  const correct = (await state()).active_correct_slot;
+  expect(correct === "AI" || correct === "HUMAN").toBeTruthy();
+
+  await page.getByRole("button", { name: correct === "AI" ? /^AI\b/ : /^Human\b/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Locked in" })).toBeVisible();
+  if ((await state()).phase === "QUESTION") await admin.post(`/api/admin/games/${gameId}/actions`, { data: { action: "reveal" } });
+
+  await expect(page.getByRole("heading", { name: /Sharp eyes/ })).toBeVisible();
+  // Points arrive with the scored row and count up: a number replaces the placeholder.
+  await expect(page.locator("p", { hasText: /points$/ }).first()).toHaveText(/^\+\s*\d+\s*points$/);
+  expect(await page.evaluate(() => (window as unknown as { __sawWrong: boolean }).__sawWrong)).toBe(false);
+});

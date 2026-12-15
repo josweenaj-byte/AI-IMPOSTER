@@ -6,7 +6,7 @@ import { ScreenGuard } from "@/components/protect";
 import { useGameLive } from "@/hooks/useGameLive";
 import { usePlayerSession } from "@/hooks/usePlayerSession";
 import type { JoinResponse } from "@/lib/client/api";
-import type { LeaderboardRow, PublicStateRow } from "@/lib/game/types";
+import type { LeaderboardRow, PublicStateRow, Slot } from "@/lib/game/types";
 import { JoinScreen } from "./JoinScreen";
 import { LeaderboardScreen } from "./LeaderboardScreen";
 import { LobbyScreen } from "./LobbyScreen";
@@ -40,6 +40,10 @@ export function PlayerApp({
   });
   // The profile from a join in this tab, shown until the live `me` row lands (no flash of loading).
   const [joined, setJoined] = useState<{ token: string; player: JoinResponse["player"] } | null>(null);
+  // The last answer the server accepted from this phone: the reveal falls back to it if the live
+  // `me` row is a beat behind (an answer in the last second), so it never says "Missed".
+  const [lastPick, setLastPick] = useState<{ qid: string; choice: Slot } | null>(null);
+  const onAnswered = useCallback((qid: string, choice: Slot) => setLastPick({ qid, choice }), []);
 
   const { setToken, clear } = session;
   const onJoined = useCallback(
@@ -107,12 +111,15 @@ export function PlayerApp({
             now={now}
             watermark={profile.name}
             spectator={spectator}
+            onAnswered={onAnswered}
           />
         );
         break;
       case "REVEAL":
         screenKey = `reveal:${qid}`;
-        body = <RevealScreen code={code} state={state} me={me} spectator={spectator} watermark={profile.name} />;
+        body = (
+          <RevealScreen code={code} state={state} me={me} localPick={lastPick} spectator={spectator} watermark={profile.name} />
+        );
         break;
       case "LEADERBOARD":
         screenKey = "leaderboard";
