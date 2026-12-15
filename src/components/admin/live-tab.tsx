@@ -12,7 +12,7 @@ import { useGameConsole } from "./game-console";
 import { LiveLeaderboard } from "./live-leaderboard";
 import { NowPanel, type LiveCommand } from "./now-panel";
 import { RoundCards } from "./round-cards";
-import { useAction } from "./use-action";
+import { useLiveAction, type Expect } from "./use-live-action";
 
 type Confirm = "qualify" | "podium" | "lobby" | "reset" | null;
 
@@ -21,15 +21,30 @@ type Confirm = "qualify" | "podium" | "lobby" | "reset" | null;
  * the reason as a title), anything that throws work away asks first, and the three moves a host
  * makes all night have keys: R reveal, N next/skip, L leaderboard. Keys are ignored while typing,
  * with a modifier held, on key repeat, or while a dialog is open.
+ *
+ * Every move that depends on where the game is carries the phase and question on this screen (a
+ * confirm dialog keeps the ones from when it opened), so a press that races auto-run is refused
+ * by the server with a calm toast instead of skipping the next question. A control whose move
+ * just succeeded stays off until the live row shows the change.
  */
 export function LiveTab() {
   const { game, live, questions, gameId, isOnline } = useGameConsole();
-  const { run, pending, busy } = useAction();
-  const [confirm, setConfirm] = useState<Confirm>(null);
+  const { act: send, run, pending, busy, held, snapshot } = useLiveAction(gameId, game);
+  const [confirm, setConfirmKind] = useState<Confirm>(null);
+  // The state the host saw when a confirm dialog opened: confirming acts on that, not on whatever
+  // the game moved to while the dialog was up.
+  const confirmFrom = useRef<Expect | null>(null);
+  const setConfirm = (kind: Confirm) => {
+    if (kind) confirmFrom.current = snapshot();
+    setConfirmKind(kind);
+  };
+  const fromConfirm = () => confirmFrom.current ?? undefined;
   const [finalistCount, setFinalistCount] = useState<4 | 5>(game.settings.finalistCount);
   const [keepPlayers, setKeepPlayers] = useState(true);
 
-  const act = (key: string, action: AdminAction, success?: string) => run(key, () => adminAction(gameId, action), { success });
+  /** A phase-sensitive move: sent with the phase/question on screen (or `expect`), held after success. */
+  const act = (key: string, action: AdminAction, success?: string, expect?: Expect) => send(key, action, { success, expect });
+  const off = (key: string) => busy || held(key);
 
   const phase = game.phase;
   const round = asRound(game.current_round);
@@ -50,7 +65,7 @@ export function LiveTab() {
   const commands: { reveal: LiveCommand; next: LiveCommand; leaderboard: LiveCommand } = {
     reveal: {
       label: "Reveal",
-      enabled: phase === "QUESTION" && !busy,
+      enabled: phase === "QUESTION" && !off("reveal"),
       reason: phase === "QUESTION" ? undefined : "No question is running",
       pending: pending("reveal"),
       run: () => void act("reveal", { action: "reveal" }),
@@ -64,14 +79,14 @@ export function LiveTab() {
               ? "Finish: podium"
               : "Finish round"
             : "Next question",
-      enabled: (phase === "QUESTION" || phase === "REVEAL") && !busy,
+      enabled: (phase === "QUESTION" || phase === "REVEAL") && !off("next"),
       reason: "Only during a question or its reveal",
       pending: pending("next"),
       run: () => void act("next", { action: "skip" }),
     },
     leaderboard: {
       label: "Leaderboard",
-      enabled: phase !== "QUESTION" && phase !== "LEADERBOARD" && !busy,
+      enabled: phase !== "QUESTION" && phase !== "LEADERBOARD" && !off("leaderboard"),
       reason: phase === "QUESTION" ? "Reveal the question first" : "Already on screen",
       pending: pending("leaderboard"),
       run: () => void act("leaderboard", { action: "show_leaderboard" }),
@@ -99,8 +114,9 @@ export function LiveTab() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const startRound = (r: Round) => act(`round-${r}`, { action: "start_round", round: r });
-  const startQuestion = (q: AdminQuestionRow) => act(`q-${q.id}`, { action: "start_question", questionId: q.id });
+  const startRound = (r: Round, expect?: Expect) => act(`round-${r}`, { action: "start_round", round: r }, undefined, expect);
+  const startQuestion = (q: AdminQuestionRow, expect?: Expect) =>
+    act(`q-${q.id}`, { action: "start_question", questionId: q.id }, undefined, expect);
   const toggleFinalist = (p: RankedRow) =>
     void run(`fin-${p.id}`, () => adminAction(gameId, { action: "toggle_finalist", playerId: p.id }), {
       success: p.qualified ? `${p.name} is no longer a finalist` : `${p.name} is a finalist`,
@@ -124,7 +140,11 @@ export function LiveTab() {
           stopAuto={{
             visible: game.auto_run,
             pending: pending("stop"),
-            run: () => void act("stop", { action: "stop_auto" }, "Auto-run stopped. You're running it by hand."),
+            // Not phase-sensitive: stopping auto-run is right whatever question is up.
+            run: () =>
+              void run("stop", () => adminAction(gameId, { action: "stop_auto" }), {
+                success: "Auto-run stopped. You're running it by hand.",
+              }),
           }}
         />
 
@@ -133,6 +153,8 @@ export function LiveTab() {
           questions={questions}
           finalists={finalists}
           busy={busy}
+          held={held}
+          snapshot={snapshot}
           pending={pending}
           onStartRound={startRound}
           onStartQuestion={startQuestion}
@@ -164,7 +186,7 @@ export function LiveTab() {
                 <ToolButton
                   tone="blue"
                   icon={<Users aria-hidden />}
-                  disabled={questionRunning || busy || leaderboard.length === 0}
+                  disabled={questionRunning || off("qualify") || leaderboard.length === 0}
                   title={questionRunning ? "Reveal the question first" : leaderboard.length === 0 ? "No players yet" : undefined}
                   pending={pending("qualify")}
                   onClick={() =>
@@ -180,7 +202,7 @@ export function LiveTab() {
                 tone="ink"
                 icon={<Trophy aria-hidden />}
                 className="justify-start"
-                disabled={questionRunning || phase === "FINALE_PODIUM" || nothingPlayed || busy}
+                disabled={questionRunning || phase === "FINALE_PODIUM" || nothingPlayed || off("podium")}
                 title={
                   questionRunning
                     ? "Reveal the question first"
@@ -199,7 +221,7 @@ export function LiveTab() {
                 tone="outline"
                 icon={<DoorOpen aria-hidden />}
                 className="justify-start"
-                disabled={phase === "LOBBY" || busy}
+                disabled={phase === "LOBBY" || off("lobby")}
                 title={phase === "LOBBY" ? "Already in the lobby" : undefined}
                 pending={pending("lobby")}
                 onClick={() => (questionRunning ? setConfirm("lobby") : void act("lobby", { action: "lobby" }))}
@@ -238,7 +260,9 @@ export function LiveTab() {
         title={`Re-qualify the top ${finalistCount}?`}
         description={`${plural(finalists, "player is", "players are")} finalists now. Qualifying again picks the top ${finalistCount} by score and clears finale points.`}
         confirmLabel={`Qualify top ${finalistCount}`}
-        onConfirm={async () => (await act("qualify", { action: "qualify", count: finalistCount }, `Top ${finalistCount} qualified`)) !== undefined}
+        onConfirm={async () =>
+          (await act("qualify", { action: "qualify", count: finalistCount }, `Top ${finalistCount} qualified`, fromConfirm())) !== undefined
+        }
       />
       <ConfirmDialog
         open={confirm === "podium"}
@@ -247,7 +271,7 @@ export function LiveTab() {
         title="Show the podium now?"
         description="The finale hasn't been played to the end. The podium ranks the scores as they stand."
         confirmLabel="Show the podium"
-        onConfirm={async () => (await act("podium", { action: "podium" })) !== undefined}
+        onConfirm={async () => (await act("podium", { action: "podium" }, undefined, fromConfirm())) !== undefined}
       />
       <ConfirmDialog
         open={confirm === "lobby"}
@@ -255,7 +279,7 @@ export function LiveTab() {
         title="Leave the running question?"
         description="It stops without a reveal and nobody scores on it. You can run it again later."
         confirmLabel="Back to lobby"
-        onConfirm={async () => (await act("lobby", { action: "lobby" })) !== undefined}
+        onConfirm={async () => (await act("lobby", { action: "lobby" }, undefined, fromConfirm())) !== undefined}
       />
       <ConfirmDialog
         open={confirm === "reset"}
@@ -264,8 +288,10 @@ export function LiveTab() {
         description="Every answer and score is wiped and the game goes back to the lobby. Questions stay. This can't be undone."
         confirmLabel={keepPlayers ? "Reset scores" : "Reset and remove players"}
         onConfirm={async () =>
-          (await act("reset", { action: "reset", keepPlayers }, keepPlayers ? "Game reset. Players kept." : "Game reset. Players removed.")) !==
-          undefined
+          // Reset is right from any phase, so it isn't tied to what was on screen.
+          (await run("reset", () => adminAction(gameId, { action: "reset", keepPlayers }), {
+            success: keepPlayers ? "Game reset. Players kept." : "Game reset. Players removed.",
+          })) !== undefined
         }
       >
         <Toggle

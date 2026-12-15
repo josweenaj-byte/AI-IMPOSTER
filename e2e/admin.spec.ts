@@ -3,7 +3,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 
 /**
  * Host console smoke, through the UI only: signed-out redirect, wrong password, sign in, create a
- * rehearsal game, upload a round 1 question, start the round, reveal, delete the game.
+ * rehearsal game, upload a round 1 question, start the round, reveal, a stale press refused, delete
+ * the game.
  *
  *   E2E_PORT=3101 npx playwright test e2e/admin.spec.ts --project=desktop
  *
@@ -18,6 +19,7 @@ let page: Page;
 let api: APIRequestContext;
 let gameId = "";
 let deleting = false;
+let racing = false;
 const errors: string[] = [];
 
 /** A small solid-colour PNG, so the browser-side downscale has a real image to decode. */
@@ -63,6 +65,8 @@ test.beforeAll(async ({ browser, playwright }, info) => {
     if (m.type() !== "error" || /status of 401/.test(m.text())) return;
     // Between the delete and the redirect, the live hook's timer tick can still hit the gone game.
     if (deleting && /status of 404/.test(m.text()) && m.location().url.includes("/tick")) return;
+    // The race step expects the server to refuse the late press with a 409.
+    if (racing && /status of 409/.test(m.text()) && m.location().url.endsWith("/actions")) return;
     errors.push(`${m.text()} (${m.location().url})`);
   });
   api = await playwright.request.newContext({ baseURL: info.project.use.baseURL });
@@ -134,6 +138,35 @@ test("starts round 1 and reveals the answer", async () => {
   await expect(page.getByText("Round 1 · AI or human · Question 1/1")).toBeVisible();
   await reveal.click();
   await expect(page.getByText("Answer revealed. Scores are in.")).toBeVisible();
+});
+
+test("a press that races the game moving on is refused, not applied to the next screen", async () => {
+  // Reveal is up. Hold the console's N press until the API has already moved the game on, the way
+  // auto-run can: the press still carries "REVEAL", so the server must refuse it as stale.
+  expect((await api.post("/api/admin/login", { data: ADMIN })).ok()).toBeTruthy();
+  const actions = `**/api/admin/games/${gameId}/actions`;
+  let raced = false;
+  racing = true;
+  await page.route(actions, async (route) => {
+    if (!raced) {
+      raced = true;
+      const moved = await api.post(`/api/admin/games/${gameId}/actions`, { data: { action: "show_leaderboard" } });
+      expect(moved.ok(), "API moved the game on").toBeTruthy();
+    }
+    await route.continue();
+  });
+  const sent = page.waitForResponse((r) => r.url().endsWith(`/api/admin/games/${gameId}/actions`) && r.request().method() === "POST");
+  await page.keyboard.press("n");
+  const res = await sent;
+  expect(res.status()).toBe(409);
+  expect(((await res.json()) as { error: { code: string } }).error.code).toBe("STALE_STATE");
+  await expect(page.getByText("The game moved on. Check the screen and try again.")).toBeVisible();
+  await page.unroute(actions);
+  racing = false;
+
+  // The game stays where the API put it: nothing was skipped or advanced by the late press.
+  const { game } = (await (await api.get(`/api/admin/games/${gameId}`)).json()) as { game: { phase: string } };
+  expect(game.phase).toBe("LEADERBOARD");
 });
 
 test("deletes the game", async () => {

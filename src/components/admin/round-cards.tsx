@@ -10,6 +10,7 @@ import { ROUNDS } from "@/lib/game/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ToolButton } from "./controls";
 import { ROUND_META } from "./format";
+import type { Expect } from "./use-live-action";
 
 type Pending = (key: string) => boolean;
 
@@ -17,12 +18,16 @@ type Pending = (key: string) => boolean;
  * Rounds 1–4 as cards: questions played/total as pixel numbers and one square per question,
  * the round's main button (Start / Continue / Re-run, the last one asks first), and a "Pick a
  * question" list for running one by hand. Invalid moves are disabled with the reason as a title.
+ * A re-run confirm acts on the state from when it opened (`expect`), so it can't land on whatever
+ * auto-run moved to meanwhile.
  */
 export function RoundCards({
   game,
   questions,
   finalists,
   busy,
+  held,
+  snapshot,
   pending,
   onStartRound,
   onStartQuestion,
@@ -32,12 +37,18 @@ export function RoundCards({
   questions: AdminQuestionRow[];
   finalists: number;
   busy: boolean;
+  /** True while a key's last move hasn't shown up in the live row yet. */
+  held: (key: string) => boolean;
+  /** The phase and question on screen now. */
+  snapshot: () => Expect;
   pending: Pending;
-  onStartRound: (round: Round) => Promise<unknown>;
-  onStartQuestion: (q: AdminQuestionRow) => Promise<unknown>;
+  onStartRound: (round: Round, expect?: Expect) => Promise<unknown>;
+  onStartQuestion: (q: AdminQuestionRow, expect?: Expect) => Promise<unknown>;
   gameId: string;
 }) {
-  const [confirm, setConfirm] = useState<{ kind: "round"; round: Round } | { kind: "question"; q: AdminQuestionRow; n: number } | null>(null);
+  const [confirm, setConfirm] = useState<
+    { kind: "round"; round: Round; expect: Expect } | { kind: "question"; q: AdminQuestionRow; n: number; expect: Expect } | null
+  >(null);
   const questionRunning = game.phase === "QUESTION";
   const done = new Set(game.completed_question_ids);
 
@@ -106,11 +117,11 @@ export function RoundCards({
                   <ToolButton
                     tone={allDone ? "outline" : "blue"}
                     icon={allDone ? <RotateCcw aria-hidden /> : <Play aria-hidden className="fill-current" />}
-                    disabled={Boolean(reason) || (busy && !pending(`round-${r}`))}
+                    disabled={Boolean(reason) || (busy && !pending(`round-${r}`)) || held(`round-${r}`)}
                     pending={pending(`round-${r}`)}
                     title={reason}
                     className="w-fit"
-                    onClick={() => (allDone ? setConfirm({ kind: "round", round: r }) : void onStartRound(r))}
+                    onClick={() => (allDone ? setConfirm({ kind: "round", round: r, expect: snapshot() }) : void onStartRound(r))}
                   >
                     {label}
                   </ToolButton>
@@ -127,8 +138,9 @@ export function RoundCards({
                   game={game}
                   done={done}
                   disabled={Boolean(reason) || busy}
+                  held={held}
                   pending={pending}
-                  onRun={(q, n) => (done.has(q.id) ? setConfirm({ kind: "question", q, n }) : void onStartQuestion(q))}
+                  onRun={(q, n) => (done.has(q.id) ? setConfirm({ kind: "question", q, n, expect: snapshot() }) : void onStartQuestion(q))}
                 />
               )}
             </li>
@@ -149,7 +161,8 @@ export function RoundCards({
         confirmLabel={confirm?.kind === "round" ? "Re-run round" : "Replay question"}
         onConfirm={async () => {
           if (!confirm) return;
-          const ok = confirm.kind === "round" ? await onStartRound(confirm.round) : await onStartQuestion(confirm.q);
+          const ok =
+            confirm.kind === "round" ? await onStartRound(confirm.round, confirm.expect) : await onStartQuestion(confirm.q, confirm.expect);
           return ok !== undefined;
         }}
       />
@@ -162,6 +175,7 @@ function QuestionPicker({
   game,
   done,
   disabled,
+  held,
   pending,
   onRun,
 }: {
@@ -169,6 +183,7 @@ function QuestionPicker({
   game: AdminGameRow;
   done: Set<string>;
   disabled: boolean;
+  held: (key: string) => boolean;
   pending: Pending;
   onRun: (q: AdminQuestionRow, n: number) => void;
 }) {
@@ -194,7 +209,7 @@ function QuestionPicker({
               ) : (
                 <button
                   type="button"
-                  disabled={disabled}
+                  disabled={disabled || held(`q-${q.id}`)}
                   onClick={() => onRun(q, i + 1)}
                   aria-label={`${played ? "Replay" : "Run"} round ${q.round} question ${i + 1}`}
                   className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[0.75rem] font-semibold text-blue ring-1 ring-inset ring-line transition-[transform,box-shadow] duration-150 ease-out hover:ring-blue/40 active:scale-[0.96] disabled:opacity-40 motion-reduce:active:scale-100"

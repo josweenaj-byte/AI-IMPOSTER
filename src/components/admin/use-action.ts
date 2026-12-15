@@ -11,10 +11,18 @@ export function errorMessage(err: unknown): string {
   return "Something went wrong. Try again.";
 }
 
+/** Shown when the server refused a move because the game had already moved on (409 STALE_STATE). */
+export const STALE_MESSAGE = "The game moved on. Check the screen and try again.";
+
+export function isStale(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "STALE_STATE";
+}
+
 /**
  * Runs admin actions with feedback: one key can't run twice at once (double clicks and key
  * repeats are dropped), `pending(key)` drives the button's spinner, `busy` is true while anything
- * runs, failures toast the server's message, and an optional success toast confirms.
+ * runs, failures toast the server's message, and an optional success toast confirms. A move the
+ * server refused as stale (the game moved on first) gets a calm note instead, and is not retried.
  */
 export function useAction() {
   const running = useRef(new Set<string>());
@@ -30,6 +38,10 @@ export function useAction() {
         if (opts.success) toast.success(opts.success);
         return result;
       } catch (err) {
+        if (isStale(err)) {
+          toast(STALE_MESSAGE, { id: "stale-state" });
+          return undefined;
+        }
         toast.error(opts.error ?? errorMessage(err), opts.error ? { description: errorMessage(err) } : undefined);
         return undefined;
       } finally {
