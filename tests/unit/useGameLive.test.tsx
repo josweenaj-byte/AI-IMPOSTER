@@ -2,7 +2,7 @@
  * Review Focus 5: Realtime never goes live (or errors) → the hook polls /state every 2 s; and it
  * calls /tick exactly once per deadline. Realtime client and fetch are faked; timers are fake.
  */
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PublicStateRow } from "@/lib/game/types";
@@ -53,8 +53,14 @@ import { FALLBACK_AFTER_MS, POLL_INTERVAL_MS, useGameLive } from "@/hooks/useGam
 import { __resetServerClock } from "@/hooks/useServerClock";
 
 const CODE = "ABCDEF";
-let calls: { url: string; method: string }[] = [];
+let calls: { url: string; method: string; at: number }[] = [];
 let serverState: PublicStateRow;
+/** How far the fake server clock is ahead of Date.now(), and how long /api/time takes. */
+let serverOffset = 0;
+let timeDelay = 0;
+/** Overrides for /state and /tick responses. */
+let stateStatus = 200;
+let tickResponse: () => Response;
 
 function questionState(id: string, endsAt: number): PublicStateRow {
   return {
@@ -80,6 +86,7 @@ function questionState(id: string, endsAt: number): PublicStateRow {
     answered_count: 0,
     eligible_count: 1,
     player_count: 1,
+    version: 1,
   };
 }
 
@@ -92,28 +99,39 @@ beforeEach(() => {
   subs.length = 0;
   calls = [];
   serverState = questionState("q1", Date.now() + 3_000);
+  serverOffset = 0;
+  timeDelay = 0;
+  stateStatus = 200;
+  tickResponse = () => jsonRes({ advanced: true, phase: "REVEAL" });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? "GET";
-      calls.push({ url, method });
-      if (url === "/api/time") return jsonRes({ now: Date.now() });
+      calls.push({ url, method, at: Date.now() });
+      if (url === "/api/time") {
+        if (timeDelay) await new Promise((r) => setTimeout(r, timeDelay));
+        return jsonRes({ now: Date.now() + serverOffset });
+      }
       if (url.endsWith("/live")) {
         const kind = JSON.parse(String(init?.body)).kind;
         return jsonRes({ capability: kind, queryFingerprint: `fp-${kind}`, expiresAt: Date.now() + 60_000 });
       }
       const authed = new Headers(init?.headers).has("authorization");
       const me = authed ? { id: "p1", name: "Pat", joined_at: new Date().toISOString() } : null;
-      if (url.endsWith("/state")) return jsonRes({ public: serverState, leaderboard: [], me });
+      if (url.endsWith("/state")) {
+        if (stateStatus !== 200) return jsonRes({ error: { code: "GAME_NOT_FOUND", message: "gone" } }, stateStatus);
+        return jsonRes({ public: serverState, leaderboard: [], me });
+      }
       if (url.endsWith("/heartbeat")) return jsonRes({ ok: true });
-      if (url.endsWith("/tick")) return jsonRes({ advanced: true, phase: "REVEAL" });
+      if (url.endsWith("/tick")) return tickResponse();
       return jsonRes({ error: { code: "NOPE", message: "nope" } }, 404);
     }),
   );
 });
 
 afterEach(() => {
+  cleanup(); // unmount every hook so no earlier test's timers or fetches leak into the next
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -190,17 +208,108 @@ describe("useGameLive", () => {
     expect(count("/tick")).toBe(2);
   });
 
-  it("ticks an auto-run reveal at auto_next_at, and players send heartbeats", async () => {
+  it("only the stage/admin tick an auto-run reveal; players send heartbeats", async () => {
     const at = Date.now() + 1_000;
     serverState = { ...questionState("q1", Date.now() - 5_000), phase: "REVEAL", timer_expired: true, auto_next_at: new Date(at) };
     renderHook(() => useGameLive({ code: CODE, role: "player", token: "tok" }));
     await advance(10);
     expect(subs.map((s) => s.kind).sort()).toEqual(["leaderboard", "me", "public"]);
     expect(count("/heartbeat")).toBe(1);
-    await advance(1_000 + 300 + 400 + 10); // + up to 400 ms player jitter
-    expect(count("/tick")).toBe(1);
+    await advance(1_000 + 300 + 400 + 10);
+    expect(count("/tick")).toBe(0); // phones never drive auto-run
     await advance(10_000);
-    expect(count("/tick")).toBe(1);
+    expect(count("/tick")).toBe(0);
     expect(count("/heartbeat")).toBe(2);
+
+    serverState = { ...serverState, auto_next_at: new Date(Date.now() + 1_000) };
+    const before = subs.length;
+    renderHook(() => useGameLive({ code: CODE, role: "stage" }));
+    await advance(10);
+    act(() => subs.slice(before).find((s) => s.kind === "public")!.emit({ status: "live", data: [serverState] }));
+    await advance(1_000 + 300 + 10);
+    expect(count("/tick")).toBe(1);
+  });
+
+  it("an errored subscription keeps polling going and is re-opened alone; healthy ones stay up", async () => {
+    const { result } = renderHook(() => useGameLive({ code: CODE, role: "stage" }));
+    await advance(10);
+    const [pub, board] = [subs.find((s) => s.kind === "public")!, subs.find((s) => s.kind === "leaderboard")!];
+    act(() => {
+      pub.emit({ status: "live", data: [serverState] });
+      board.emit({ status: "live", data: [] });
+    });
+    expect(result.current.status).toBe("live");
+    await advance(FALLBACK_AFTER_MS + 100);
+    const before = count("/state");
+
+    act(() => board.emit({ status: "error", error: new Error("boom") }));
+    expect(result.current.status).toBe("polling");
+    // Polls every 2 s for the whole time the subscription is down, including across the re-open.
+    for (let i = 0; i < 10; i++) await advance(POLL_INTERVAL_MS);
+    expect(count("/state")).toBeGreaterThanOrEqual(before + 10);
+    expect(pub.unsubscribe).not.toHaveBeenCalled();
+    expect(board.unsubscribe).toHaveBeenCalledTimes(1);
+    const reopened = subs.filter((s) => s.kind === "leaderboard");
+    expect(reopened).toHaveLength(2);
+    expect(subs.filter((s) => s.kind === "public")).toHaveLength(1);
+    expect(result.current.status).toBe("polling"); // still not all live: keep polling
+    act(() => reopened[1].emit({ status: "live", data: [] }));
+    expect(result.current.status).toBe("live");
+    const atLive = count("/state");
+    await advance(POLL_INTERVAL_MS * 3);
+    expect(count("/state")).toBe(atLive);
+  });
+
+  it("drops live or polled rows older than the one on screen", async () => {
+    const { result } = renderHook(() => useGameLive({ code: CODE, role: "stage" }));
+    await advance(10);
+    const pub = subs.find((s) => s.kind === "public")!;
+    act(() => pub.emit({ status: "live", data: [{ ...serverState, version: 7, answered_count: 4 }] }));
+    expect(result.current.state?.answered_count).toBe(4);
+    act(() => pub.emit({ data: [{ ...serverState, version: 6, answered_count: 3 }] }));
+    expect(result.current.state).toMatchObject({ version: 7, answered_count: 4 });
+    // A slow poll that read the row before the last live update arrives late: ignored.
+    serverState = { ...serverState, version: 5, answered_count: 2 };
+    await advance(FALLBACK_AFTER_MS + POLL_INTERVAL_MS + 100);
+    expect(count("/state")).toBeGreaterThanOrEqual(2);
+    expect(result.current.state).toMatchObject({ version: 7, answered_count: 4 });
+    serverState = { ...serverState, version: 8, answered_count: 5 };
+    await advance(POLL_INTERVAL_MS);
+    expect(result.current.state).toMatchObject({ version: 8, answered_count: 5 });
+  });
+
+  it("re-schedules the tick when the server clock syncs, and retries while the deadline stands", async () => {
+    // The server clock is 5 s ahead; /api/time answers slowly, so the first schedule uses offset 0.
+    serverOffset = 5_000;
+    timeDelay = 300;
+    const endsAt = Date.now() + serverOffset + 3_000; // server time
+    serverState = questionState("q1", endsAt);
+    let ticks = 0;
+    tickResponse = () => (++ticks === 1 ? jsonRes({ advanced: false, phase: "QUESTION" }) : jsonRes({ advanced: true, phase: "REVEAL" }));
+    const start = Date.now();
+    renderHook(() => useGameLive({ code: CODE, role: "stage" }));
+    await advance(10);
+    // The state is on screen before the clock has synced (3 samples x 300 ms).
+    expect(count("/api/time")).toBeLessThan(3);
+    // Due at local +3 s +1.05 s once synced (it would be +8.05 s on the unsynced clock).
+    await advance(3_000 + 1_050 + 200);
+    expect(count("/tick")).toBe(1);
+    expect(calls.find((c) => c.url.endsWith("/tick"))!.at - start).toBeLessThan(4_300);
+    await advance(1_500 + 100); // advanced:false, deadline unchanged: one retry
+    expect(count("/tick")).toBe(2);
+    await advance(20_000); // advanced: done
+    expect(count("/tick")).toBe(2);
+  });
+
+  it("stops ticking and polling once the game is gone", async () => {
+    stateStatus = 404;
+    serverState = questionState("q1", Date.now() + 1_000);
+    const { result } = renderHook(() => useGameLive({ code: CODE, role: "stage", initial: { state: serverState } }));
+    await advance(10);
+    expect(result.current.gameGone).toBe(true);
+    expect(result.current.state).toBeNull();
+    await advance(FALLBACK_AFTER_MS + POLL_INTERVAL_MS * 5);
+    expect(count("/tick")).toBe(0);
+    expect(count("/state")).toBe(1);
   });
 });

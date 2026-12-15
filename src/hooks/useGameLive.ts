@@ -21,18 +21,25 @@ import { serverNow, useServerClock } from "./useServerClock";
 /**
  * useGameLive — the one data hook for the player, stage and admin screens.
  *
- *   const { state, leaderboard, me, votes, adminGame, status, now, playerGone } =
+ *   const { state, leaderboard, me, votes, adminGame, status, now, playerGone, gameGone } =
  *     useGameLive({ code, role: "player", token });
  *
  * - Subscribes to sealed Neon Realtime queries (public state + leaderboard, plus `me` for a player
  *   with a token, plus `votes` + `game` for the admin) and renews them before they expire.
- * - Falls back to polling GET …/state every 2 s when Realtime isn't `live` 5 s after mounting, or
- *   when a subscription errors; stops polling once every subscription is live again. Errored
- *   subscriptions are retried every 15 s.
- * - Calls POST /tick once per deadline: `question_ends_at + 750 ms grace + 300 ms`, or
- *   `auto_next_at + 300 ms` in an auto-run reveal (players add 0-400 ms jitter so the stage/admin
- *   usually go first). The server re-checks its own clock, so extra ticks are harmless.
- * - Players with a token send a heartbeat every 10 s (drives "everyone answered" fast-advance).
+ * - Falls back to polling GET …/state every 2 s when Realtime isn't `live` 5 s after mounting, or at
+ *   once when a subscription errors, and keeps polling until EVERY needed subscription is live. An
+ *   errored subscription is re-opened on its own after 15 s; the healthy ones are left alone.
+ *   Polled rows only fill in kinds that aren't live.
+ * - Never goes backwards: public/game rows carry `version` (bumped on every write of the game row);
+ *   a live or polled row older than the one on screen is dropped.
+ * - Calls POST /tick per deadline: `question_ends_at + 750 ms grace + 300 ms` (everyone; players add
+ *   0-400 ms jitter so the stage/admin usually go first), or `auto_next_at + 300 ms` in an auto-run
+ *   reveal (stage and admin only: phones never drive auto-run). Timers follow the server clock and
+ *   are re-scheduled when it syncs; while the deadline is unchanged a tick that didn't advance is
+ *   retried a few times with backoff. The server re-checks its own clock, so extra ticks are harmless.
+ * - Players with a token send a heartbeat every 10 s and when the page becomes visible again (drives
+ *   who a question waits for).
+ * - `gameGone`: the game was deleted (404s, or the public row disappeared). Ticking and polling stop.
  *
  * Must render under <RealtimeRoot>. `status`: "connecting" → "live", or "polling" in fallback, or
  * "error" when even polling fails (show the quiet "reconnecting" chip for anything but "live").
@@ -65,6 +72,8 @@ export type UseGameLiveResult = {
   now: () => number;
   /** True once we know the token's player no longer exists (kicked / game reset): clear the token. */
   playerGone: boolean;
+  /** True once we know the game itself no longer exists (deleted). `state` is null then. */
+  gameGone: boolean;
   /** Has any data arrived yet (live, polled or initial)? */
   loaded: boolean;
 };
@@ -74,6 +83,9 @@ export const POLL_INTERVAL_MS = 2_000;
 export const HEARTBEAT_MS = 10_000;
 export const TICK_DELAY_MS = 300;
 export const RESUBSCRIBE_MS = 15_000;
+/** A tick that didn't advance (or failed) is retried while its deadline is unchanged, this often. */
+export const TICK_RETRY_MS = 1_500;
+export const TICK_MAX_ATTEMPTS = 5;
 const RENEW_BEFORE_MS = 15_000;
 
 type Kind = "public" | "leaderboard" | "me" | "votes" | "game";
@@ -158,25 +170,39 @@ export function openLiveQuery<Row>(
   };
 }
 
-/** The next moment this client should call /tick, keyed so each deadline fires once. */
-export function tickDeadline(state: PublicStateRow | null): { key: string; at: number } | null {
+/**
+ * The next moment this client should call /tick, keyed so each deadline fires once. Everyone ticks
+ * question timers; only the stage and the admin tick an auto-run reveal (`auto_next_at`), so the
+ * pace of an auto-run round is set by the screens the host controls, never by phones.
+ */
+export function tickDeadline(state: PublicStateRow | null, role: GameLiveRole): { key: string; at: number } | null {
   if (!state) return null;
   if (state.phase === "QUESTION" && !state.timer_expired && state.question_ends_at) {
     const ends = new Date(state.question_ends_at).getTime();
     return { key: `q:${state.active_question_id}:${ends}`, at: ends + ANSWER_GRACE_MS + TICK_DELAY_MS };
   }
-  if (state.phase === "REVEAL" && state.auto_run && state.auto_next_at) {
+  if (role !== "player" && state.phase === "REVEAL" && state.auto_run && state.auto_next_at) {
     const at = new Date(state.auto_next_at).getTime();
     return { key: `r:${state.active_question_id}:${at}`, at: at + TICK_DELAY_MS };
   }
   return null;
 }
 
+/** True when `next` is an older write of the same game than `current` (a late poll or event). */
+export function isOlderRow(next: Pick<PublicStateRow, "id" | "version"> | null, current: Pick<PublicStateRow, "id" | "version"> | null): boolean {
+  if (!next || !current || next.id !== current.id) return false;
+  return typeof next.version === "number" && typeof current.version === "number" && next.version < current.version;
+}
+
+const isNotFound = (err: unknown) => err instanceof ApiError && err.status === 404;
+
+type TickRecord = { attempts: number; nextAt: number; inFlight: boolean; done: boolean };
+
 export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
   const { code, role, gameId } = options;
   const token = role === "player" ? (options.token ?? null) : null;
   const client = useRealtimeClient();
-  const { now } = useServerClock();
+  const { now, offsetMs } = useServerClock();
 
   const [data, setData] = useState<Data>(() => ({
     state: options.initial?.state ?? null,
@@ -188,16 +214,18 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
   }));
   const [goneToken, setGoneToken] = useState<string | null>(null);
   const playerGone = token !== null && goneToken === token;
-  const [generation, setGeneration] = useState(0);
+  const gameKey = `${code}|${gameId ?? ""}`;
+  const [goneGame, setGoneGame] = useState<string | null>(null);
+  const gameGone = goneGame === gameKey;
 
   const kinds = useMemo<Kind[]>(() => {
     if (role === "admin") return ["public", "leaderboard", "votes", "game"];
     return token && !playerGone ? ["public", "leaderboard", "me"] : ["public", "leaderboard"];
   }, [role, token, playerGone]);
 
-  // Everything below is tagged with the session key so state from a previous code/token/attempt
-  // never leaks into the current one (and no effect has to reset state synchronously).
-  const sessionKey = `${code}|${role}|${gameId ?? ""}|${token ?? ""}|${kinds.join(",")}|${generation}`;
+  // Everything below is tagged with the session key so state from a previous code/token never
+  // leaks into the current one (and no effect has to reset state synchronously).
+  const sessionKey = `${code}|${role}|${gameId ?? ""}|${token ?? ""}|${kinds.join(",")}`;
   const [statuses, setStatuses] = useState<{ key: string; map: Partial<Record<Kind, SubStatus>> }>({ key: "", map: {} });
   const [graceKey, setGraceKey] = useState("");
   const [pollState, setPollState] = useState<{ key: string; ok: boolean }>({ key: "", ok: true });
@@ -205,7 +233,18 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
   const currentStatuses = statuses.key === sessionKey ? statuses.map : {};
   const allLive = kinds.every((k) => currentStatuses[k] === "live");
   const anyError = kinds.some((k) => currentStatuses[k] === "error");
-  const shouldPoll = !allLive && (anyError || graceKey === sessionKey);
+  const shouldPoll = !gameGone && !allLive && (anyError || graceKey === sessionKey);
+  // Read by the poller (outside render) to leave live kinds alone.
+  const liveKinds = useRef<Partial<Record<Kind, SubStatus>>>({});
+  useEffect(() => {
+    liveKinds.current = currentStatuses;
+  });
+
+  /** Applies a public row (live or polled) unless it's older than the one we have. */
+  const withPublic = (prev: Data, next: PublicStateRow | null): Data => {
+    if (isOlderRow(next, prev.state)) return prev;
+    return { ...prev, state: next, loaded: true };
+  };
 
   // --- Realtime subscriptions -----------------------------------------------------------------
   useEffect(() => {
@@ -219,36 +258,79 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
         return map[kind] === status ? (prev.key === key ? prev : { key, map }) : { key, map: { ...map, [kind]: status } };
       });
 
-    const disposers = kinds.map((kind) =>
-      openLiveQuery<unknown>(client, fetchSealed(kind), {
-        onStatus: (s) => setStatus(kind, s),
-        onFatal: () => {
-          if (kind === "me" && token) setGoneToken(token);
-          else setStatus(kind, "error");
-        },
-        onData: (rows) => {
-          setData((prev) => {
-            switch (kind) {
-              case "public":
-                return { ...prev, state: (rows[0] as PublicStateRow) ?? null, loaded: true };
-              case "leaderboard":
-                return { ...prev, leaderboard: rows as LeaderboardRow[] };
-              case "votes":
-                return { ...prev, votes: rows as VoteRow[] };
-              case "game":
-                return { ...prev, adminGame: (rows[0] as AdminGameRow) ?? null };
-              case "me": {
-                const me = (rows[0] as MeRow) ?? null;
-                return { ...prev, me };
+    let closed = false;
+    const disposers = new Map<Kind, () => void>();
+    const retryTimers = new Map<Kind, ReturnType<typeof setTimeout>>();
+    const latest = new Map<Kind, SubStatus>();
+
+    // Re-open ONE errored subscription after a pause; the others keep running.
+    const scheduleRetry = (kind: Kind) => {
+      if (closed || retryTimers.has(kind)) return;
+      retryTimers.set(
+        kind,
+        setTimeout(() => {
+          retryTimers.delete(kind);
+          if (closed || latest.get(kind) !== "error") return;
+          latest.set(kind, "connecting");
+          setStatus(kind, "connecting");
+          open(kind);
+        }, RESUBSCRIBE_MS),
+      );
+    };
+    const fail = (kind: Kind) => {
+      latest.set(kind, "error");
+      setStatus(kind, "error");
+      scheduleRetry(kind);
+    };
+
+    function open(kind: Kind) {
+      disposers.get(kind)?.();
+      disposers.set(
+        kind,
+        openLiveQuery<unknown>(client, fetchSealed(kind), {
+          onStatus: (s) => {
+            latest.set(kind, s);
+            setStatus(kind, s);
+            if (s === "error") scheduleRetry(kind);
+          },
+          onFatal: (err) => {
+            if (kind === "me" && token && !isNotFound(err)) setGoneToken(token);
+            else if (isNotFound(err)) {
+              setGoneGame(gameKey);
+              fail(kind);
+            } else fail(kind);
+          },
+          onData: (rows) => {
+            setData((prev) => {
+              switch (kind) {
+                case "public":
+                  return withPublic(prev, (rows[0] as PublicStateRow) ?? null);
+                case "leaderboard":
+                  return { ...prev, leaderboard: rows as LeaderboardRow[] };
+                case "votes":
+                  return { ...prev, votes: rows as VoteRow[] };
+                case "game": {
+                  const next = (rows[0] as AdminGameRow) ?? null;
+                  return isOlderRow(next, prev.adminGame) ? prev : { ...prev, adminGame: next };
+                }
+                case "me":
+                  return { ...prev, me: (rows[0] as MeRow) ?? null };
               }
-            }
-          });
-          if (kind === "me" && rows.length === 0 && token) setGoneToken(token);
-        },
-      }),
-    );
-    return () => disposers.forEach((d) => d());
-    // sessionKey covers code/role/gameId/token/kinds/generation.
+            });
+            if (kind === "public") setGoneGame((g) => (rows.length === 0 ? gameKey : g === gameKey ? null : g));
+            if (kind === "me" && rows.length === 0 && token) setGoneToken(token);
+          },
+        }),
+      );
+    }
+
+    kinds.forEach(open);
+    return () => {
+      closed = true;
+      retryTimers.forEach(clearTimeout);
+      disposers.forEach((d) => d());
+    };
+    // sessionKey covers code/role/gameId/token/kinds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, sessionKey]);
 
@@ -259,19 +341,14 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
     return () => clearTimeout(t);
   }, [sessionKey]);
 
-  // --- Retry errored subscriptions -----------------------------------------------------------
-  useEffect(() => {
-    if (!anyError) return;
-    const t = setTimeout(() => setGeneration((g) => g + 1), RESUBSCRIBE_MS);
-    return () => clearTimeout(t);
-  }, [anyError, sessionKey]);
-
   // --- First paint + polling ------------------------------------------------------------------
-  const pollKey = shouldPoll ? `poll|${sessionKey}` : `once|${code}|${role}|${gameId ?? ""}|${token ?? ""}`;
+  const pollKey = shouldPoll ? `poll|${sessionKey}` : gameGone ? `gone|${sessionKey}` : `once|${code}|${role}|${gameId ?? ""}|${token ?? ""}`;
   useEffect(() => {
+    if (gameGone) return;
     const key = sessionKey;
     const controller = new AbortController();
     let inFlight = false;
+    const notLive = (kind: Kind) => liveKinds.current[kind] !== "live";
     const pollOnce = async () => {
       if (inFlight) return;
       inFlight = true;
@@ -279,22 +356,33 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
         if (role === "admin") {
           if (!gameId) return;
           const res = await getAdminState(gameId, controller.signal);
-          setData((prev) => ({
-            ...prev,
-            state: res.public,
-            leaderboard: res.leaderboard,
-            votes: res.votes,
-            adminGame: reviveAdminGame(res.game),
-            loaded: true,
-          }));
+          setData((prev) => {
+            let next = withPublic(prev, res.public);
+            if (notLive("leaderboard")) next = { ...next, leaderboard: res.leaderboard };
+            if (notLive("votes")) next = { ...next, votes: res.votes };
+            const g = reviveAdminGame(res.game);
+            if (!isOlderRow(g, next.adminGame)) next = { ...next, adminGame: g };
+            return { ...next, loaded: true };
+          });
         } else {
           const res = await getGameState(code, token, controller.signal);
-          setData((prev) => ({ ...prev, state: res.public, leaderboard: res.leaderboard, me: res.me, loaded: true }));
+          setData((prev) => {
+            let next = withPublic(prev, res.public);
+            if (notLive("leaderboard")) next = { ...next, leaderboard: res.leaderboard };
+            if (notLive("me")) next = { ...next, me: res.me };
+            return { ...next, loaded: true };
+          });
           if (token && res.me === null) setGoneToken(token);
         }
+        setGoneGame((g) => (g === gameKey ? null : g));
         setPollState((p) => (p.key === key && p.ok ? p : { key, ok: true }));
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
+        if (isNotFound(err)) {
+          setGoneGame(gameKey);
+          setData((prev) => ({ ...prev, state: null, loaded: true }));
+          return;
+        }
         setPollState((p) => (p.key === key && !p.ok ? p : { key, ok: false }));
       } finally {
         inFlight = false;
@@ -310,42 +398,68 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pollKey]);
 
-  // --- Tick once per deadline ----------------------------------------------------------------
-  const fired = useRef(new Set<string>());
-  const deadline = useMemo(() => tickDeadline(data.state), [data.state]);
+  // --- Tick per deadline ---------------------------------------------------------------------
+  // One record per deadline key survives effect re-runs, so a re-schedule (clock sync, re-render)
+  // neither double-fires nor forgets a pending retry.
+  const ticks = useRef(new Map<string, TickRecord>());
+  const [tickNonce, setTickNonce] = useState(0);
+  const deadline = useMemo(() => (gameGone ? null : tickDeadline(data.state, role)), [data.state, role, gameGone]);
   const deadlineKey = deadline?.key;
   const deadlineAt = deadline?.at;
   useEffect(() => {
-    if (!deadlineKey || deadlineAt === undefined || fired.current.has(deadlineKey)) return;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const jitter = role === "player" ? Math.floor(Math.random() * 400) : 0;
-    let attempts = 0;
-    const fire = async () => {
-      fired.current.add(deadlineKey);
-      attempts += 1;
+    if (!deadlineKey || deadlineAt === undefined) return;
+    let rec = ticks.current.get(deadlineKey);
+    if (!rec) {
+      const jitter = role === "player" ? Math.floor(Math.random() * 400) : 0;
+      rec = { attempts: 0, nextAt: deadlineAt + jitter, inFlight: false, done: false };
+      ticks.current.set(deadlineKey, rec);
+      // Keep the map small: old deadlines never come back.
+      if (ticks.current.size > 16) ticks.current.delete(ticks.current.keys().next().value!);
+    }
+    if (rec.done || rec.inFlight || rec.attempts >= TICK_MAX_ATTEMPTS) return;
+    const r = rec;
+    const timer = setTimeout(async () => {
+      r.inFlight = true;
+      r.attempts += 1;
       try {
         const res = await requestTick(code);
-        // advanced:false while the deadline is still current means our clock ran early: re-check.
-        if (!res.advanced && attempts < 3) timers.push(setTimeout(fire, 1_500));
-      } catch {
-        if (attempts < 3) timers.push(setTimeout(fire, 1_500));
+        // advanced:false while this deadline is still current: our clock ran early, or another
+        // caller holds the lock and is advancing. Re-check shortly (the deadline changes if it did).
+        r.done = res.advanced;
+      } catch (err) {
+        if (isNotFound(err)) {
+          r.done = true;
+          setGoneGame(gameKey);
+        }
+      } finally {
+        r.inFlight = false;
+        if (!r.done) r.nextAt = serverNow() + TICK_RETRY_MS * r.attempts;
+        setTickNonce((n) => n + 1);
       }
-    };
-    timers.push(setTimeout(fire, Math.max(0, deadlineAt - now() + jitter)));
-    return () => timers.forEach(clearTimeout);
-  }, [deadlineKey, deadlineAt, code, role, now]);
+    }, Math.max(0, rec.nextAt - now()));
+    return () => clearTimeout(timer);
+    // offsetMs: re-schedule against the corrected clock once it syncs. tickNonce: after an attempt.
+  }, [deadlineKey, deadlineAt, code, role, now, offsetMs, tickNonce, gameKey]);
 
   // --- Heartbeat ------------------------------------------------------------------------------
   useEffect(() => {
-    if (role !== "player" || !token || playerGone) return;
+    if (role !== "player" || !token || playerGone || gameGone) return;
     const beat = () =>
       sendHeartbeat(code, token).catch((err) => {
         if (err instanceof ApiError && err.status === 401) setGoneToken(token);
       });
     void beat();
     const interval = setInterval(beat, HEARTBEAT_MS);
-    return () => clearInterval(interval);
-  }, [role, token, code, playerGone]);
+    // A phone coming back from the lock screen says so at once (a running question then waits for it).
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void beat();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [role, token, code, playerGone, gameGone]);
 
   const useFinale = data.state ? usesFinaleScore(data.state.public_settings, data.state.phase, data.state.current_round) : false;
   const leaderboard = useMemo(() => rankPlayers(data.leaderboard, { useFinaleScore: useFinale }), [data.leaderboard, useFinale]);
@@ -354,13 +468,14 @@ export function useGameLive(options: UseGameLiveOptions): UseGameLiveResult {
   const status: LiveStatus = allLive ? "live" : shouldPoll ? (pollOk ? "polling" : "error") : "connecting";
 
   return {
-    state: data.state,
+    state: gameGone ? null : data.state,
     leaderboard,
     me: playerGone ? null : data.me,
     ...(role === "admin" ? { votes: data.votes, adminGame: data.adminGame } : {}),
     status,
     now,
     playerGone,
+    gameGone,
     loaded: data.loaded,
   };
 }
