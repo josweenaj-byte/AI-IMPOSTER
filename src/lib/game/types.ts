@@ -91,3 +91,31 @@ export type MeRow = LeaderboardRow & {
 export type VoteRow = { choice: Slot; votes: number };
 
 export type ApiError = { error: { code: string; message: string } };
+
+/** Admin-only: the whole game row (includes the correct slot of the running question). */
+export type AdminGameRow = PublicStateRow & {
+  active_correct_slot: Slot | null;
+  auto_finish_phase: "LEADERBOARD" | "FINALE_PODIUM" | null;
+  completed_question_ids: string[];
+  settings: GameSettings;
+  created_at: Date;
+};
+
+/** Admin-only: one question of the bank, with image metadata (bytes are served separately). */
+export type AdminQuestionRow = {
+  id: string;
+  round: number;
+  type: QuestionType;
+  position: number;
+  prompt: string;
+  explanation: string | null;
+  correct_answer: BinarySlot | null;
+  images: { id: string; position: number; is_ai: boolean; width: number; height: number }[];
+};
+
+/** Admin-only: when each player last pinged (heartbeat every 10 s; "online" = seen < 30 s). */
+export type PresenceRow = { player_id: string; last_seen_at: Date };
+
+export type LiveKind = "public" | "leaderboard" | "me" | "votes" | "game" | "questions" | "presence";
+export type PlayerLiveKind = "public" | "leaderboard" | "me";
+export type AdminLiveKind = "public" | "leaderboard" | "votes" | "game" | "questions" | "presence";

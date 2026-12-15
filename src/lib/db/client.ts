@@ -25,6 +25,12 @@ export function getDb(): Db {
   return globalForDb.__aiImposterDb;
 }
 
+/** The underlying pg Pool (plain `pg` parsers), used to run live queries with Realtime-identical rows. */
+export function getPool(): Pool {
+  getDb();
+  return globalForDb.__aiImposterPool!;
+}
+
 /** For scripts and tests that must exit cleanly. */
 export async function closeDb(): Promise<void> {
   await globalForDb.__aiImposterPool?.end();
