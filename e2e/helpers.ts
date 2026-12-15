@@ -36,7 +36,7 @@ export function adminCredentials(): { username: string; password: string } {
 
 /**
  * A made-up client IP for X-Forwarded-For (src/lib/http.ts clientIp honours it). Each spec uses its
- * own, so the login (10 / 15 min) and join (60 / min) limiters never count our traffic against
+ * own, so the login (10 / 10 min) and join (60 / min) limiters never count our traffic against
  * anyone else's, including a load test sharing the server.
  */
 export function uniqueIp(): string {

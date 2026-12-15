@@ -135,7 +135,7 @@ describe("admin auth", () => {
     expect((await login.POST(req("/api/admin/login", { body: { username: "admin", password: "11216" }, ip }))).status).toBe(429);
     expect((await login.POST(req("/api/admin/login", { body: { username: " ADMIN ", password: "11216" }, ip }))).status).toBe(429);
     const locked = await login.POST(req("/api/admin/login", { body: { username: "admin", password: "11216" }, ip }));
-    expect((await body(locked)).error).toEqual({ code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Try again in 15 minutes." });
+    expect((await body(locked)).error).toEqual({ code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Try again in 10 minutes." });
     // Someone guessing other names on the same venue IP doesn't share the admin's counter.
     expect((await login.POST(req("/api/admin/login", { body: { username: "nobody", password: "x" }, ip }))).status).toBe(401);
   });
