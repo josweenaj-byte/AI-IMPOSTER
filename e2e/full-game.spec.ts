@@ -81,6 +81,11 @@ async function runFirstQuestion(round: 1 | 2 | 3 | 4) {
   await expect.poll(async () => (await adminGame(api, gameId)).current_round, WAIT).toBe(round);
 }
 
+/** Waits until the server has stored `n` answers to the running question. */
+async function answered(n: number) {
+  await expect.poll(async () => (await gameState(anon, code)).public.answered_count, WAIT).toBe(n);
+}
+
 async function reveal() {
   const button = admin.getByRole("button", { name: /^Reveal/ });
   await expect(button).toBeEnabled(WAIT);
@@ -100,6 +105,9 @@ async function ensureHost() {
 }
 
 const binaryButton = (page: Page, slot: string) => page.getByRole("button", { name: slot === "AI" ? /^AI\b/ : /^Human\b/ });
+/** The "+N points" line on a right answer's reveal card (it counts up once the score lands). */
+const resultPoints = (page: Page, n: number) =>
+  expect(page.locator("main p", { hasText: /points$/ }).first()).toHaveText(new RegExp(`^\\+\\s*${n}\\s*points$`), WAIT);
 const lockedIn = (page: Page) => page.getByRole("status").filter({ hasText: "Locked in" });
 
 test.beforeAll(async ({ browser, baseURL }) => {
@@ -206,12 +214,13 @@ test("round 1: the question reaches every phone and the stage; right, wrong and 
   await expect(lockedIn(phones.Ben.page)).toBeVisible(WAIT);
   await ok(await answerApi(anon, code, apiPlayers.Dee.token, right));
   await ok(await answerApi(anon, code, apiPlayers.Eli.token, wrong));
-  // Cai doesn't answer. The stage counts the four answers that came in.
-  await expect.poll(async () => (await gameState(anon, code)).public, WAIT).toMatchObject({ phase: "QUESTION" });
+  // Cai doesn't answer. "Locked in" is optimistic, so wait until the server holds all four answers
+  // before revealing (a reveal that lands first closes the question on a request still in flight).
+  await answered(4);
 
   await reveal();
   await expect(phones.Ana.page.getByRole("heading", { name: /Sharp eyes/ })).toBeVisible(WAIT);
-  await expect(phones.Ana.page.getByLabel(`${POINTS["1"]} points`, { exact: true }).first()).toBeVisible(WAIT);
+  await resultPoints(phones.Ana.page, POINTS["1"]);
   await expect(phones.Ben.page.getByRole("heading", { name: /It fooled you/ })).toBeVisible(WAIT);
   await expect(phones.Cai.page.getByRole("heading", { name: /Missed this one/ })).toBeVisible(WAIT);
   const votes = stage.getByRole("list", { name: "How the room voted" });
@@ -252,11 +261,12 @@ test("round 2 (pick the AI): letters on phones, two pictures on stage, the right
   await phones.Cai.page.getByRole("button", { name: `${wrong} is the AI` }).click();
   for (const name of ["Ana", "Ben", "Cai"] as const) await expect(lockedIn(phones[name].page)).toBeVisible(WAIT);
   await ok(await answerApi(anon, code, apiPlayers.Eli.token, right));
+  await answered(4);
 
   await reveal();
   await expect(stage.locator(`[data-slot="${right}"]`)).toHaveAttribute("data-correct", "true", WAIT);
   await expect(phones.Ana.page.getByRole("heading", { name: /Sharp eyes/ })).toBeVisible(WAIT);
-  await expect(phones.Ana.page.getByLabel(`${POINTS["2"]} points`, { exact: true }).first()).toBeVisible(WAIT);
+  await resultPoints(phones.Ana.page, POINTS["2"]);
   await expect(phones.Cai.page.getByRole("heading", { name: /It fooled you/ })).toBeVisible(WAIT);
 
   const b = await board();
@@ -305,14 +315,15 @@ test("finale: finalists answer with a speed bonus, the non-finalist spectates an
 
   const right = await correctSlot();
   const wrong = right === "AI" ? "HUMAN" : "AI";
-  const answered = (page: Page) =>
+  const answerResponse = (page: Page) =>
     page.waitForResponse((r) => r.url().endsWith(`/api/games/${code}/answer`) && r.request().method() === "POST", WAIT);
-  const [anaRes] = await Promise.all([answered(phones.Ana.page), binaryButton(phones.Ana.page, right).click()]);
+  const [anaRes] = await Promise.all([answerResponse(phones.Ana.page), binaryButton(phones.Ana.page, right).click()]);
   anaMs = ((await anaRes.json()) as { answer: { responseMs: number } }).answer.responseMs;
-  const [benRes] = await Promise.all([answered(phones.Ben.page), binaryButton(phones.Ben.page, right).click()]);
+  const [benRes] = await Promise.all([answerResponse(phones.Ben.page), binaryButton(phones.Ben.page, right).click()]);
   benMs = ((await benRes.json()) as { answer: { responseMs: number } }).answer.responseMs;
   expect(anaMs).toBeLessThanOrEqual(benMs);
   await ok(await answerApi(anon, code, apiPlayers.Dee.token, wrong));
+  await answered(3);
 
   await reveal();
   const pts = (ms: number) => POINTS["4"] + Math.round(BONUS["4"] * Math.min(1, Math.max(0, (TIMER * 1000 - ms) / (TIMER * 1000))));
@@ -320,7 +331,7 @@ test("finale: finalists answer with a speed bonus, the non-finalist spectates an
   const benPts = pts(benMs);
   expect(anaPts).toBeGreaterThan(POINTS["4"]); // a bonus was paid
   await expect(phones.Ana.page.getByRole("heading", { name: /Sharp eyes/ })).toBeVisible(WAIT);
-  await expect(phones.Ana.page.getByLabel(`${anaPts} points`, { exact: true }).first()).toBeVisible(WAIT);
+  await resultPoints(phones.Ana.page, anaPts);
   await expect(cai.getByRole("heading", { name: /how the finalists did/i })).toBeVisible(WAIT);
 
   const b = await board();

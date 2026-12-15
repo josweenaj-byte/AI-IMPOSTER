@@ -146,6 +146,7 @@ export type PublicState = {
   question_ends_at: string | null;
   reveal: { correctSlot: string; voteCounts: Record<string, number> } | null;
   auto_run: boolean;
+  answered_count: number;
 };
 
 export async function gameState(api: APIRequestContext, code: string, token?: string) {
