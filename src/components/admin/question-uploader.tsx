@@ -5,10 +5,10 @@ import { Check, CircleAlert, ImagePlus, LoaderCircle, Sparkles, X } from "lucide
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { createQuestion } from "@/lib/client/api";
+import { ApiError, createQuestion } from "@/lib/client/api";
 import { imageCountFor, questionTypeFor, ROUNDS, type Round } from "@/lib/game/types";
 import { Segmented, SectionHead } from "./controls";
-import { ACCEPT, formatBytes, prepareImage, type Prepared } from "./downscale";
+import { ACCEPT, fitToUpload, formatBytes, MAX_UPLOAD_LABEL, perImageTarget, prepareImage, PrepareError, type Prepared } from "./downscale";
 import { DEFAULT_PROMPTS, ROUND_META } from "./format";
 import { errorMessage } from "./use-action";
 
@@ -23,7 +23,9 @@ let slotKey = 0;
  * Add one question: pick the round, the prompt (the type's default until you edit it), an
  * optional explanation for the reveal, the images (1 for rounds 1 and 4, 2 for round 2, 4 for
  * round 3: drop them anywhere on the card, on a slot, or pick), and say which one is AI.
- * Every image is resized in the browser first (≤1600 px, WebP) with its own progress and errors.
+ * Every image is resized in the browser first (≤1600 px, WebP) with its own progress and errors,
+ * and the question as a whole is kept under MAX_UPLOAD_BYTES (Vercel refuses bodies over 4.5 MB):
+ * each image aims for its share, and on submit anything still over is shrunk further.
  */
 export function QuestionUploader({
   gameId,
@@ -44,7 +46,7 @@ export function QuestionUploader({
   const [slots, setSlots] = useState<(SlotState | null)[]>(() => Array(count).fill(null));
   const [aiIndex, setAiIndex] = useState<number | null>(null);
   const [answer, setAnswer] = useState<"AI" | "HUMAN" | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<false | "fitting" | "sending">(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const pickAllRef = useRef<HTMLInputElement>(null);
@@ -100,7 +102,7 @@ export function QuestionUploader({
       return next;
     });
     for (const { i, file, key } of jobs) {
-      prepareImage(file).then(
+      prepareImage(file, perImageTarget(count)).then(
         (prepared) => {
           // Dropped or replaced meanwhile? Then this result is stale.
           if (slotsRef.current[i]?.key !== key) return;
@@ -143,10 +145,18 @@ export function QuestionUploader({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    setUploading(true);
+    setUploading("fitting");
     setFormError(null);
     try {
-      const images = slots.map((s) => (s as Extract<SlotState, { status: "ready" }>).prepared.blob);
+      const ready = slots as Extract<SlotState, { status: "ready" }>[];
+      // Round changes can leave images sized for a one-image round in a four-image one: shrink
+      // whatever is over its share so the whole request stays under the limit.
+      const fitted = await fitToUpload(ready.map((s) => s.prepared));
+      if (fitted.some((p, i) => p !== ready[i].prepared)) {
+        setSlots(ready.map((s, i) => (fitted[i] === s.prepared ? s : { ...s, prepared: fitted[i], url: URL.createObjectURL(fitted[i].blob) })));
+      }
+      const images = fitted.map((p) => p.blob);
+      setUploading("sending");
       await createQuestion(gameId, {
         round,
         prompt: prompt.trim() || undefined,
@@ -161,8 +171,13 @@ export function QuestionUploader({
       setExplanation("");
       await onCreated(round);
     } catch (err) {
-      setFormError(errorMessage(err));
-      toast.error("The question wasn't added", { description: errorMessage(err) });
+      const message =
+        err instanceof ApiError && err.status === 413
+          ? `That upload was too large. Keep the images under ${MAX_UPLOAD_LABEL} in all.`
+          : errorMessage(err);
+      setFormError(message);
+      // A size problem is explained inline next to the images; anything else also toasts.
+      if (!(err instanceof PrepareError)) toast.error("The question wasn't added", { description: message });
     } finally {
       setUploading(false);
     }
@@ -284,7 +299,7 @@ export function QuestionUploader({
               single={count === 1}
               pickAi={type === "pick_ai"}
               isAi={aiIndex === i}
-              uploading={uploading}
+              uploading={uploading !== false}
               onFiles={(files) => place(files, i)}
               onClear={() => clearSlot(i)}
               onMarkAi={() => setAiIndex(i)}
@@ -335,17 +350,19 @@ export function QuestionUploader({
       )}
 
       <div className="flex flex-col gap-2">
-        <Button type="submit" block loading={uploading} disabled={!canSubmit}>
+        <Button type="submit" block loading={uploading !== false} disabled={!canSubmit}>
           {uploading ? "Uploading" : `Add to round ${round}`}
         </Button>
         <p aria-live="polite" className="min-h-5 text-center text-[0.8125rem] font-light text-ink/60">
-          {uploading
-            ? "Sending the images…"
-            : preparing
-              ? "Resizing images…"
-              : missing.length
-                ? `${missing[0][0].toUpperCase()}${missing.join(" and ").slice(1)}.`
-                : "Ready to add."}
+          {uploading === "fitting"
+            ? "Shrinking the images to fit one upload…"
+            : uploading
+              ? "Sending the images…"
+              : preparing
+                ? "Resizing images…"
+                : missing.length
+                  ? `${missing[0][0].toUpperCase()}${missing.join(" and ").slice(1)}.`
+                  : "Ready to add."}
         </p>
       </div>
     </form>

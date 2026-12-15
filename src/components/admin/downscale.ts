@@ -1,20 +1,42 @@
 /**
- * Browser-side image prep for the question uploader. Vercel caps a request body at 4.5 MB and a
- * round-3 question carries four images, so every file is decoded, scaled to ≤1600 px on its
- * longest side and re-encoded as WebP (~0.85) before upload. Re-encoding also drops the original
- * file's metadata early (the server strips it again with sharp).
+ * Browser-side image prep for the question uploader. Vercel rejects a request body over 4.5 MB
+ * (with a plain-text 413) and a round-3 question carries four images, so every file is decoded,
+ * scaled to ≤1600 px on its longest side and re-encoded as WebP (~0.85) before upload, and the
+ * whole question is kept within MAX_UPLOAD_BYTES. Re-encoding also drops the original file's
+ * metadata early (the server strips it again with sharp).
  *
- * Falls back to JPEG where the browser can't encode WebP (older Safari), and steps quality down if
- * a picture is still heavy, so four images always fit in one request.
+ * Falls back to JPEG where the browser can't encode WebP (older Safari). A heavy picture steps
+ * down a ladder (quality first, then size) until it fits its share of the budget.
  */
 export const MAX_EDGE = 1600;
-/** Per image after encoding: four of these stay well under 4.5 MB with the form overhead. */
-export const TARGET_BYTES = 1_000_000;
+/** Every image of one question together, leaving room under Vercel's 4.5 MB for the form fields. */
+export const MAX_UPLOAD_BYTES = 4_000_000;
+/** MAX_UPLOAD_BYTES as people read it. */
+export const MAX_UPLOAD_LABEL = "4 MB";
+/** No single picture needs more than this, even alone in a round-1 question. */
+export const TARGET_BYTES = 1_500_000;
 export const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif";
 
-export type Prepared = { blob: Blob; width: number; height: number; originalBytes: number };
+/** Longest edge and quality, tried in order until a picture fits. */
+const LADDER: { edge: number; quality: number }[] = [
+  { edge: 1600, quality: 0.85 },
+  { edge: 1600, quality: 0.72 },
+  { edge: 1440, quality: 0.66 },
+  { edge: 1280, quality: 0.62 },
+  { edge: 1100, quality: 0.6 },
+  { edge: 960, quality: 0.58 },
+  { edge: 800, quality: 0.55 },
+  { edge: 640, quality: 0.5 },
+];
+
+export type Prepared = { blob: Blob; width: number; height: number; originalBytes: number; file: File; step: number };
 
 export class PrepareError extends Error {}
+
+/** Per-image byte target so `count` images fit one upload together. */
+export function perImageTarget(count: number): number {
+  return Math.min(TARGET_BYTES, Math.floor(MAX_UPLOAD_BYTES / Math.max(1, count)));
+}
 
 async function decode(file: Blob): Promise<{ source: CanvasImageSource; width: number; height: number; close: () => void }> {
   if (typeof createImageBitmap === "function") {
@@ -42,16 +64,20 @@ function encode(canvas: HTMLCanvasElement, type: string, quality: number): Promi
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-export async function prepareImage(file: File): Promise<Prepared> {
+/**
+ * Resize and re-encode one picture to at most `targetBytes`, starting at ladder step `fromStep`
+ * (a later call can continue where an earlier one stopped). Throws PrepareError if even the
+ * smallest step is too heavy.
+ */
+export async function prepareImage(file: File, targetBytes = TARGET_BYTES, fromStep = 0): Promise<Prepared> {
   if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif|avif|heic|heif)$/i.test(file.name)) {
     throw new PrepareError("Pick an image file (PNG, JPG, WebP…).");
   }
   const img = await decode(file);
   try {
     if (!img.width || !img.height) throw new PrepareError("That image is empty.");
-    let edge = MAX_EDGE;
-    let quality = 0.85;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let step = Math.min(fromStep, LADDER.length - 1); step < LADDER.length; step++) {
+      const { edge, quality } = LADDER[step];
       const scale = Math.min(1, edge / Math.max(img.width, img.height));
       const w = Math.max(1, Math.round(img.width * scale));
       const h = Math.max(1, Math.round(img.height * scale));
@@ -66,18 +92,34 @@ export async function prepareImage(file: File): Promise<Prepared> {
       let blob = await encode(canvas, "image/webp", quality);
       if (!blob || blob.type !== "image/webp") blob = await encode(canvas, "image/jpeg", Math.min(0.9, quality + 0.03));
       if (!blob) throw new PrepareError("Couldn't encode that image.");
-      if (blob.size <= TARGET_BYTES || attempt === 3) {
-        if (blob.size > 3_500_000) throw new PrepareError("That image is still too large after resizing.");
-        return { blob, width: w, height: h, originalBytes: file.size };
-      }
-      // Too heavy (very noisy photo): lower quality first, then size.
-      if (quality > 0.72) quality = 0.72;
-      else edge = Math.round(edge * 0.8);
+      if (blob.size <= targetBytes) return { blob, width: w, height: h, originalBytes: file.size, file, step };
     }
-    throw new PrepareError("Couldn't shrink that image.");
+    throw new PrepareError("That image is too detailed to upload, even resized. Try a smaller one.");
   } finally {
     img.close();
   }
+}
+
+/**
+ * Make one question's images fit MAX_UPLOAD_BYTES together. Already fitting: returned as is.
+ * Otherwise every image over its fair share (budget / count) is re-encoded further down the
+ * ladder until it fits that share, so the total fits too. Throws PrepareError when it can't.
+ */
+export async function fitToUpload(images: Prepared[], budget = MAX_UPLOAD_BYTES): Promise<Prepared[]> {
+  const total = (list: Prepared[]) => list.reduce((n, p) => n + p.blob.size, 0);
+  if (total(images) <= budget) return images;
+  const share = Math.floor(budget / images.length);
+  let out: Prepared[];
+  try {
+    out = await Promise.all(images.map((p) => (p.blob.size > share ? prepareImage(p.file, share, p.step + 1) : p)));
+  } catch (err) {
+    if (err instanceof PrepareError) out = images;
+    else throw err;
+  }
+  if (total(out) > budget) {
+    throw new PrepareError(`These images are too large to upload together (over ${budget === MAX_UPLOAD_BYTES ? MAX_UPLOAD_LABEL : formatBytes(budget)}). Try smaller pictures.`);
+  }
+  return out;
 }
 
 export function formatBytes(n: number): string {
