@@ -66,6 +66,7 @@ async function main() {
   const delivery: number[] = [];
   const answerLatency: number[] = [];
   const joinLatency: number[] = [];
+  const heartbeats: ReturnType<typeof setInterval>[] = [];
 
   try {
     for (let g = 0; g < GAMES; g++) {
@@ -100,6 +101,13 @@ async function main() {
         ),
       )
     ).filter((p): p is NonNullable<typeof p> => p !== null);
+    // Like a phone: a heartbeat every 10 s (a question waits for players seen in the last 30 s).
+    for (const p of players) {
+      const beat = () =>
+        void fetch(`${BASE}/api/games/${p.game.code}/heartbeat`, { method: "POST", headers: { authorization: `Bearer ${p.token}` } }).catch(() => {});
+      beat();
+      heartbeats.push(setInterval(beat, 10_000));
+    }
 
     const sealed = new Map<string, unknown>();
     for (const g of created) {
@@ -172,6 +180,7 @@ async function main() {
     console.log(failures.length ? `FAILURES (${failures.length}):\n  ${failures.slice(0, 20).join("\n  ")}` : "No lost, duplicate or failed answers.");
     process.exitCode = failures.length ? 1 : 0;
   } finally {
+    heartbeats.forEach(clearInterval);
     for (const s of subs) s.unsubscribe();
     for (const c of clients) c.close();
     for (const g of created) await admin(`/api/admin/games/${g.id}`, { method: "DELETE" }).catch(() => {});
