@@ -57,9 +57,18 @@ export type PublicStateRow = {
   reveal: { correctSlot: Slot; voteCounts: Record<string, number>; explanation: string | null } | null;
   progress: { totals: Record<string, number>; completed: Record<string, number> };
   public_settings: Pick<GameSettings, "finalistCount" | "finaleResetScores" | "mirrorImagesToPlayers">;
+  /** Answers to the active question. */
   answered_count: number;
+  /**
+   * Who the running question waits for: players allowed to answer (finalists in round 4) who were
+   * online (seen < 30 s) when it started, plus anyone who joins, rejoins, comes back online
+   * (heartbeat) or answers while it runs.
+   * Fast advance fires when answered_count reaches it, so "x of y" and the auto-reveal agree.
+   */
   eligible_count: number;
   player_count: number;
+  /** Increases on every write to the game row. Keep the newest row; drop older ones (stale polls). */
+  version: number;
 };
 
 /** Row of the leaderboard live query. */

@@ -2,7 +2,7 @@
  * Rehearsal game `DEMO01` with generated artwork for all four rounds:
  *   R1: 4 binary · R2: 2 pick-of-2 · R3: 2 pick-of-4 · R4: 3 binary.
  * Idempotent: re-running resets DEMO01 to a clean lobby (players, answers and questions replaced).
- * Images are distinct SVG compositions rendered with sharp and re-encoded by processImage (WebP,
+ * Images are distinct SVG compositions rendered with sharp and re-encoded by processQuestionImages (WebP,
  * metadata stripped) — the same path real uploads take.
  *
  * Kept free of `server-only` imports so `tsx scripts/seed.ts` can load it.
@@ -12,7 +12,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import sharp from "sharp";
 
 import * as schema from "../src/lib/db/schema";
-import { processImage } from "../src/lib/images/process";
+import { processQuestionImages } from "../src/lib/images/process";
 import { DEFAULT_SETTINGS } from "../src/lib/game/rules";
 
 export const DEMO_CODE = "DEMO01";
@@ -100,9 +100,8 @@ function svgCard(seed: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">${body}${label}</svg>`;
 }
 
-async function demoImage(seed: number) {
-  const png = await sharp(Buffer.from(svgCard(seed))).png().toBuffer();
-  return processImage(png);
+async function demoPng(seed: number) {
+  return sharp(Buffer.from(svgCard(seed))).png().toBuffer();
 }
 
 type DemoQuestion =
@@ -126,7 +125,9 @@ const QUESTIONS: DemoQuestion[] = [
 
 export async function seedDemoGame(db: NodePgDatabase<typeof schema>): Promise<{ gameId: string; questions: number }> {
   // Render first (CPU work), then write everything in one transaction.
-  const rendered = await Promise.all(QUESTIONS.map(async (q) => ({ q, images: await Promise.all(q.seeds.map(demoImage)) })));
+  const rendered = await Promise.all(
+    QUESTIONS.map(async (q) => ({ q, images: await processQuestionImages(await Promise.all(q.seeds.map(demoPng))) })),
+  );
 
   const gameId = await db.transaction(async (tx) => {
     const lobby = {
@@ -149,6 +150,11 @@ export async function seedDemoGame(db: NodePgDatabase<typeof schema>): Promise<{
       reveal: null,
       completed_question_ids: [],
       settings: DEFAULT_SETTINGS as unknown as Record<string, unknown>,
+      // Players are deleted below.
+      player_count: 0,
+      answered_count: 0,
+      eligible_ids: [],
+      eligible_count: 0,
     };
     const [g] = await tx
       .insert(schema.game)

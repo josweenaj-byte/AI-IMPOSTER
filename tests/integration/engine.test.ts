@@ -130,7 +130,8 @@ describe("full game", () => {
     expect(s.current_round).toBe(3);
     expect((await players(g.id)).every((p) => p.qualified)).toBe(true);
 
-    // Round 4 with speed bonus.
+    // Round 4 with speed bonus (phones heartbeat every 10 s; this test is slower than that).
+    for (const p of [a, b, c]) await engine.heartbeat(g.id, p.player.id);
     await engine.startRound(g.id, 4);
     expect((await runLive(publicStateQuery(g.id)))[0].eligible_count).toBe(3);
     for (let q = 0; q < 2; q++) {
@@ -199,14 +200,47 @@ describe("tick", () => {
     expect((await gameRow(g.id)).phase).toBe("REVEAL");
   });
 
-  it("autoAdvanceDelaySec 0 advances in the same transaction", async () => {
+  it("autoAdvanceDelaySec 0 is clamped to 1 s, so the reveal is shown", async () => {
     const g = await makeGame({ 1: 2 }, { autoAdvanceDelaySec: 0 });
     const first = (await engine.startRound(g.id, 1)).active_question_id;
     await expireQuestion(g.id);
-    expect(await engine.tick(g.id)).toEqual({ advanced: true, phase: "QUESTION" });
+    expect(await engine.tick(g.id)).toEqual({ advanced: true, phase: "REVEAL" });
     const s = await gameRow(g.id);
-    expect(s.active_question_id).not.toBe(first);
-    expect(s.completed_question_ids).toEqual([first]);
+    expect(s.active_question_id).toBe(first);
+    expect(s.auto_next_at).not.toBeNull();
+    await expireAutoNext(g.id);
+    expect(await engine.tick(g.id)).toEqual({ advanced: true, phase: "QUESTION" });
+    expect((await gameRow(g.id)).completed_question_ids).toEqual([first]);
+  });
+
+  it("a due tick doesn't queue behind a held lock (SKIP LOCKED) and a not-due one never locks", async () => {
+    const g = await makeGame({ 1: 1 });
+    await engine.startQuestion(g.id, (await getQuestionIds(g.id))[0]);
+    /** Holds the game row lock (as an answer or admin action would) while `fn` runs. */
+    const whileLocked = async <T>(fn: () => Promise<T>): Promise<T> => {
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((r) => (locked = r));
+      const holder = getDb().transaction(async (t) => {
+        await t.execute(sql`SELECT id FROM game WHERE id = ${g.id} FOR UPDATE`);
+        locked();
+        await held;
+      });
+      await lockTaken;
+      try {
+        return await fn();
+      } finally {
+        release();
+        await holder;
+      }
+    };
+    // Not due: answered from the lockless read even though the row is locked.
+    expect(await whileLocked(() => engine.tick(g.id))).toEqual({ advanced: false, phase: "QUESTION" });
+    await expireQuestion(g.id);
+    // Due but busy: skipped at once instead of queueing.
+    expect(await whileLocked(() => engine.tick(g.id))).toEqual({ advanced: false, phase: "QUESTION" });
+    expect(await engine.tick(g.id)).toEqual({ advanced: true, phase: "REVEAL" });
   });
 });
 
@@ -288,7 +322,7 @@ describe("answers", () => {
 
 describe("joining", () => {
   it("refuses a name on a new device; the token rejoins and keeps the profile", async () => {
-    const g = await makeGame({ 1: 1 });
+    const g = await makeGame({ 1: 1 }, { fastAdvanceWhenAllAnswered: false });
     const first = await join(g.code, "Maya");
     await expectHttp(join(g.code, "  maya "), 409, "NAME_IN_USE");
     await markSeen([first.player.id], 60_000);
@@ -329,7 +363,7 @@ describe("joining", () => {
 
 describe("privacy", () => {
   it("public state never carries the answer before reveal (binary and pick)", async () => {
-    const g = await makeGame({ 1: 1, 3: 1 });
+    const g = await makeGame({ 1: 1, 3: 1 }, { fastAdvanceWhenAllAnswered: false });
     const p = await join(g.code, "Spy");
     const secrets = await imageIdsOf(g.id);
     for (const qid of await getQuestionIds(g.id)) {
@@ -344,7 +378,7 @@ describe("privacy", () => {
         [
           "active_options", "active_prompt", "active_question_id", "active_type", "answered_count", "auto_next_at", "auto_run",
           "code", "current_round", "eligible_count", "id", "name", "phase", "player_count", "progress", "public_settings",
-          "question_duration_sec", "question_ends_at", "question_started_at", "rehearsal", "reveal", "timer_expired",
+          "question_duration_sec", "question_ends_at", "question_started_at", "rehearsal", "reveal", "timer_expired", "version",
         ].sort(),
       );
       expect(me[0].answer_is_correct).toBeNull();
@@ -427,5 +461,141 @@ describe("rules kept from the old server, holes fixed", () => {
     const d = await gameRow(dst.id);
     expect(d.progress.totals).toMatchObject({ "1": 2, "2": 1 });
     expect((await imageIdsOf(dst.id)).length).toBe(1 + 1 + 2);
+  });
+});
+
+describe("counters on the game row", () => {
+  const pub = async (id: string) => (await runLive(publicStateQuery(id)))[0];
+
+  it("public state reads only the game row and its counters follow joins, answers, kicks and resets", async () => {
+    const g = await makeGame({ 1: 2 }, { fastAdvanceWhenAllAnswered: false });
+    expect(publicStateQuery(g.id).sql).not.toMatch(/\b(answer|player|JOIN)\b/i);
+    const [a, b] = [await join(g.code, "Cnt A"), await join(g.code, "Cnt B")];
+    const v0 = (await pub(g.id)).version;
+    expect(await pub(g.id)).toMatchObject({ player_count: 2, answered_count: 0 });
+
+    const first = (await engine.startQuestion(g.id, (await getQuestionIds(g.id))[0])).active_question_id!;
+    expect(await pub(g.id)).toMatchObject({ player_count: 2, answered_count: 0, eligible_count: 2 });
+    await engine.submitAnswer(g.id, a.player.id, "AI");
+    await engine.submitAnswer(g.id, a.player.id, "HUMAN"); // duplicate: not counted twice
+    const mid = await pub(g.id);
+    expect(mid).toMatchObject({ answered_count: 1, eligible_count: 2 });
+    expect(mid.version).toBeGreaterThan(v0);
+
+    // Joining mid-question (rounds 1-3): the question waits for the newcomer too.
+    const c = await join(g.code, "Cnt C");
+    expect(await pub(g.id)).toMatchObject({ player_count: 3, answered_count: 1, eligible_count: 3 });
+
+    // Kicking someone who answered takes their answer out of the count.
+    await engine.kickPlayer(g.id, a.player.id);
+    expect(await pub(g.id)).toMatchObject({ player_count: 2, answered_count: 0, eligible_count: 2 });
+
+    // Re-running the question clears its answers; lobby zeroes the question counters.
+    await engine.submitAnswer(g.id, b.player.id, "AI");
+    await engine.startQuestion(g.id, first);
+    expect(await pub(g.id)).toMatchObject({ answered_count: 0, eligible_count: 2 });
+    await engine.returnToLobby(g.id);
+    expect(await pub(g.id)).toMatchObject({ answered_count: 0, eligible_count: 0, player_count: 2 });
+
+    await engine.resetGame(g.id, { keepPlayers: true });
+    expect((await pub(g.id)).player_count).toBe(2);
+    await engine.resetGame(g.id);
+    expect((await pub(g.id)).player_count).toBe(0);
+    expect(c.player.id).toBeTruthy();
+  });
+
+  it("waits only for players online when the question started, plus anyone who comes back or answers", async () => {
+    const g = await makeGame({ 1: 1 });
+    const [on, woke, late] = [await join(g.code, "Online"), await join(g.code, "Woke"), await join(g.code, "Late")];
+    await markSeen([woke.player.id, late.player.id], 60_000);
+    await engine.startQuestion(g.id, (await getQuestionIds(g.id))[0]);
+    expect(await pub(g.id)).toMatchObject({ eligible_count: 1, answered_count: 0 });
+    // A phone waking up heartbeats: the question waits for it now (and only once).
+    await engine.heartbeat(g.id, woke.player.id);
+    await engine.heartbeat(g.id, woke.player.id);
+    expect(await pub(g.id)).toMatchObject({ eligible_count: 2, answered_count: 0 });
+    // An absent player who answers is counted on both sides, so no early reveal.
+    expect((await engine.submitAnswer(g.id, late.player.id, "AI")).revealed).toBe(false);
+    expect(await pub(g.id)).toMatchObject({ eligible_count: 3, answered_count: 1, phase: "QUESTION" });
+    expect((await engine.submitAnswer(g.id, woke.player.id, "AI")).revealed).toBe(false);
+    // The last awaited answer reveals, in manual mode too.
+    const last = await engine.submitAnswer(g.id, on.player.id, "HUMAN");
+    expect(last.revealed).toBe(true);
+    expect(await pub(g.id)).toMatchObject({ phase: "REVEAL", auto_next_at: null, answered_count: 3 });
+    // After the question closed, heartbeats no longer touch the set.
+    await engine.heartbeat(g.id, woke.player.id);
+    expect((await pub(g.id)).eligible_count).toBe(3);
+  });
+
+  it("kicking the last player who hasn't answered reveals (fast advance re-checks)", async () => {
+    const g = await makeGame({ 1: 1 });
+    const [a, b] = [await join(g.code, "Kick A"), await join(g.code, "Kick B")];
+    await engine.startQuestion(g.id, (await getQuestionIds(g.id))[0]);
+    expect((await engine.submitAnswer(g.id, a.player.id, "AI")).revealed).toBe(false);
+    await engine.kickPlayer(g.id, b.player.id);
+    expect(await pub(g.id)).toMatchObject({ phase: "REVEAL", answered_count: 1, eligible_count: 1 });
+  });
+
+  it("30 players answering at once: every answer counted once, one reveal, no deadlock", async () => {
+    const g = await makeGame({ 2: 1 });
+    await getDb().execute(sql`
+      WITH ins AS (
+        INSERT INTO player (game_id, name, name_key, avatar)
+        SELECT ${g.id}, 'Bot ' || i, 'bot ' || i, 'sunny' FROM generate_series(1, 30) i RETURNING id
+      )
+      INSERT INTO player_presence (player_id, game_id, last_seen_at) SELECT id, ${g.id}, now() FROM ins`);
+    const ids = (await players(g.id)).map((p) => p.id);
+    await engine.startQuestion(g.id, (await getQuestionIds(g.id))[0]);
+    expect((await pub(g.id)).eligible_count).toBe(30);
+    const results = await Promise.all(ids.map((id, i) => engine.submitAnswer(g.id, id, i % 2 ? "A" : "B")));
+    expect(results.every((r) => !r.duplicate)).toBe(true);
+    expect(results.filter((r) => r.revealed)).toHaveLength(1);
+    expect(await answersFor(g.id)).toHaveLength(30);
+    const after = await pub(g.id);
+    expect(after).toMatchObject({ phase: "REVEAL", answered_count: 30, eligible_count: 30 });
+    expect(Object.values(after.reveal!.voteCounts).reduce((x, y) => x + y, 0)).toBe(30);
+  });
+
+  it("finalists are locked once a finale question was revealed; a replay undoes exactly the stored points", async () => {
+    const g = await makeGame({ 1: 1, 4: 1 }, { finaleResetScores: true, fastAdvanceWhenAllAnswered: false });
+    const a = await join(g.code, "Fae");
+    await engine.startRound(g.id, 1);
+    await engine.submitAnswer(g.id, a.player.id, await correctSlot(g.id));
+    await engine.reveal(g.id);
+    await engine.qualify(g.id, 4);
+    await engine.qualify(g.id, 4); // before the finale: fine
+    await engine.heartbeat(g.id, a.player.id);
+    await engine.startRound(g.id, 4);
+    await engine.submitAnswer(g.id, a.player.id, await correctSlot(g.id));
+    await engine.reveal(g.id);
+    const [played] = await players(g.id);
+    expect(played.score).toBe(100);
+    expect(played.finale_score).toBeGreaterThan(250);
+    await expectHttp(engine.qualify(g.id, 4), 409, "FINALE_PLAYED");
+    expect((await players(g.id))[0].finale_score).toBe(played.finale_score);
+
+    // Replaying the finale takes exactly its stored points back off finale_score; score (which
+    // never got them with finaleResetScores) keeps round 1's 100.
+    await engine.startRound(g.id, 4);
+    const [replayed] = await players(g.id);
+    expect(replayed).toMatchObject({ finale_score: 0, score: 100, correct_count: 1, total_answered: 1 });
+  });
+});
+
+describe("stale admin actions", () => {
+  it("acts only when the host saw the current phase and question", async () => {
+    const g = await makeGame({ 1: 2 });
+    const [q1, q2] = await getQuestionIds(g.id);
+    await engine.startQuestion(g.id, q1, { expect: { phase: "LOBBY", questionId: null } });
+    // The host's screen still shows the lobby: a second click must not start q2 over q1.
+    await expectHttp(engine.startQuestion(g.id, q2, { expect: { phase: "LOBBY", questionId: null } }), 409, "STALE_STATE");
+    await expectHttp(engine.reveal(g.id, { expect: { phase: "QUESTION", questionId: q2 } }), 409, "STALE_STATE");
+    expect((await gameRow(g.id)).active_question_id).toBe(q1);
+    await engine.reveal(g.id, { expect: { phase: "QUESTION", questionId: q1 } });
+    await expectHttp(engine.skipQuestion(g.id, { expect: { phase: "QUESTION", questionId: q1 } }), 409, "STALE_STATE");
+    expect((await gameRow(g.id)).phase).toBe("REVEAL");
+    // Without `expect` actions still work (backwards compatible).
+    await engine.returnToLobby(g.id);
+    expect((await gameRow(g.id)).phase).toBe("LOBBY");
   });
 });

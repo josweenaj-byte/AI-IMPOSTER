@@ -12,20 +12,22 @@
  *       (duplicate=true returns the kept one). codes: ANSWER_CLOSED 409, NOT_FINALIST 403,
  *       INVALID_CHOICE 400, PLAYER_UNKNOWN / PLAYER_TOKEN_INVALID 401 (kicked: clear the token)
  *   sendHeartbeat(code, token)              -> void   (useGameLive already does this every 10 s)
- *   requestTick(code)                       -> {advanced, phase} (useGameLive already does this)
+ *   requestTick(code)                       -> {advanced, phase} (useGameLive already does this; 429 TOO_MANY_TICKS)
  *   getGameState(code, token?)              -> {public, leaderboard, me} (Dates revived); 404 = no such game
  *   getServerTime()                         -> epoch ms of the server clock
  *   imageSlots(state)                       -> slots that have an image: ["A"] for binary, else option slots
  *   questionImageUrl(code, state, slot)     -> URL for <ProtectedImage src>, or null when not showable
  *
  * Admin (cookie session; 401 UNAUTHENTICATED when signed out):
- *   adminLogin(username, password) / adminLogout()     (429 TOO_MANY_ATTEMPTS after 10 tries / 15 min)
+ *   adminLogin(username, password) / adminLogout()     (429 TOO_MANY_ATTEMPTS after 10 tries / 10 min per IP+username)
  *   listGames() -> GameSummary[]          createGame({name, rehearsal?}) -> {id, code, name, rehearsal}
  *   getAdminGame(id) -> AdminGameRow      updateGame(id, {name?, rehearsal?, settings?}) -> AdminGameRow
  *   deleteGame(id)
- *   adminAction(id, AdminAction)          start_round | start_question | next_question | stop_auto | reveal |
+ *   adminAction(id, AdminAction, {expect?})  start_round | start_question | next_question | stop_auto | reveal |
  *                                         skip | show_leaderboard | qualify | toggle_finalist | podium |
  *                                         lobby | reset | kick (see the AdminAction type)
+ *       expect {phase, questionId}: 409 STALE_STATE when the game no longer matches (re-read, retry).
+ *       qualify: 409 FINALE_PLAYED once a finale question has been revealed (reset to re-qualify).
  *   listQuestions(id) -> AdminQuestionRow[]
  *   createQuestion(id, {round, prompt?, explanation?, correctAnswer?, aiIndex?, images: Blob[]})
  *       rounds 1/4: one image + correctAnswer "AI"|"HUMAN"; round 2: two images, round 3: four, + aiIndex
@@ -240,8 +242,20 @@ export async function deleteGame(id: string): Promise<void> {
   await apiFetch(`/api/admin/games/${id}`, { method: "DELETE" });
 }
 
-export async function adminAction(id: string, action: AdminAction): Promise<{ ok: true; qualified?: boolean }> {
-  return apiFetch(`/api/admin/games/${id}/actions`, { method: "POST", body: action });
+/** What the host's screen showed when they pressed the button (see adminAction). */
+export type ExpectedState = { phase: Phase; questionId: string | null };
+
+/**
+ * Runs a host action. Pass `opts.expect` (the phase and active question the console is showing) and
+ * the server refuses with 409 STALE_STATE if the game has moved on in the meantime (an auto-advance,
+ * another tab), so a late click never acts on a state the host didn't see.
+ */
+export async function adminAction(
+  id: string,
+  action: AdminAction,
+  opts?: { expect?: ExpectedState },
+): Promise<{ ok: true; qualified?: boolean }> {
+  return apiFetch(`/api/admin/games/${id}/actions`, { method: "POST", body: opts?.expect ? { ...action, expect: opts.expect } : action });
 }
 
 export async function listQuestions(id: string): Promise<AdminQuestionRow[]> {

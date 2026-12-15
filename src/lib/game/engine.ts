@@ -2,12 +2,13 @@ import "server-only";
 
 import { randomInt } from "node:crypto";
 
-import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, sql, type SQL } from "drizzle-orm";
 
 import { getDb, type Tx } from "../db/client";
-import { answer, game, player, playerPresence, question, questionImage, type Game, type Player, type Progress } from "../db/schema";
+import { answer, game, player, question, questionImage, type Game, type Player, type Progress } from "../db/schema";
 import { HttpError } from "../http";
-import { processImage, ImageRejectedError, type ProcessedImage } from "../images/process";
+import { processQuestionImages, ImageRejectedError, type ProcessedImage } from "../images/process";
+import { rateLimitHit } from "../rate-limit";
 import { signPlayerToken, verifyPlayerToken } from "../auth/player";
 import { generateGameCode } from "./codes";
 import {
@@ -32,12 +33,34 @@ import { imageCountFor, questionTypeFor, type GameSettings, type Phase, type Rou
  * the previous one committed. All time decisions use the database clock (`now()` of the
  * transaction), never the caller's.
  *
- * Exception: `heartbeat` is a single atomic upsert on `player_presence` and takes no game lock, so
- * 30 phones pinging every 10 s never queue behind a reveal.
+ * Exceptions on the hot paths, each ONE statement (one round trip) so no lock is ever held across a
+ * network round trip: `submitAnswer` (locks the game row only for the statement's own execution),
+ * `heartbeat` (presence upsert, no game lock) and the lockless deadline check in `tick`.
+ *
+ * Counters. The public live query reads only the game row, so the engine keeps these on it:
+ *   - player_count: +1 on join, recounted on kick, set on reset.
+ *   - answered_count: answers to the active question. 0 when a question starts (its old answers are
+ *     cleared) and on lobby/reset; +1 in the answer statement; recounted on kick.
+ *   - eligible_ids / eligible_count: who the running question waits for. Definition (used by both
+ *     the "x of y answered" display and fast advance): players allowed to answer (finalists in
+ *     round 4) who were online — seen < 30 s ago — when the question started, plus anyone who joins
+ *     (rounds 1–3), rejoins, heartbeats (a phone waking up) or answers while it runs; kicked or
+ *     un-finalisted players who haven't answered leave the set. Everyone who answered is
+ *     in the set, so answered_count === eligible_count means everyone it waits for answered.
+ *   - version: bumped by a BEFORE UPDATE trigger on every game-row write (clients drop older rows).
+ *
+ * Admin actions accept `expect: {phase, questionId}`; checked under the lock, a mismatch is 409
+ * STALE_STATE so the host never acts on a state they didn't see.
  */
 
-type GamePatch = Partial<typeof game.$inferInsert>;
+type GameInsert = typeof game.$inferInsert;
+/** A game-row update: plain values or SQL expressions (evaluated in the UPDATE). */
+type GamePatch = { [K in keyof GameInsert]?: GameInsert[K] | SQL };
 type Locked = { g: Game; now: number };
+
+/** What the host's screen showed when they pressed the button. */
+export type ExpectedState = { phase: Phase; questionId: string | null };
+export type ActionOptions = { expect?: ExpectedState };
 type BankRow = { id: string; round: number; position: number };
 
 const PRIVATE_RESET: GamePatch = {
@@ -51,6 +74,9 @@ const PRIVATE_RESET: GamePatch = {
   question_ends_at: null,
   timer_expired: false,
   reveal: null,
+  answered_count: 0,
+  eligible_ids: [],
+  eligible_count: 0,
 };
 const AUTO_OFF: GamePatch = { auto_run: false, auto_next_at: null, auto_finish_phase: null };
 
@@ -64,13 +90,21 @@ function tx<T>(fn: (t: Tx) => Promise<T>): Promise<T> {
   return getDb().transaction(fn);
 }
 
-async function lockGame(t: Tx, gameId: string): Promise<Locked> {
+function assertExpected(g: Game, expected: ExpectedState | undefined): void {
+  if (!expected) return;
+  if (g.phase !== expected.phase || (g.active_question_id ?? null) !== (expected.questionId ?? null)) {
+    throw new HttpError(409, "STALE_STATE", "The game moved on. Check the screen and try again.");
+  }
+}
+
+async function lockGame(t: Tx, gameId: string, expected?: ExpectedState): Promise<Locked> {
   const rows = await t
     .select({ g: game, now: dbNowMs })
     .from(game)
     .where(eq(game.id, gameId))
     .for("update");
   if (!rows[0]) throw new HttpError(404, "GAME_NOT_FOUND", "That game doesn't exist.");
+  assertExpected(rows[0].g, expected);
   return { g: rows[0].g, now: rows[0].now };
 }
 
@@ -128,6 +162,8 @@ const jsonParam = (v: unknown) => sql`${JSON.stringify(v)}::jsonb`;
 /**
  * Undo the score effects of already-revealed answers (used when a played question or round is
  * re-run, which the old server double-counted), then delete every answer to those questions.
+ * Each answer row stores the points that were actually applied (doReveal), so the undo subtracts
+ * exactly those; scores are clamped at 0 in case the host changed finaleResetScores in between.
  * Streaks can't be rebuilt exactly and are left as they are.
  */
 async function clearAnswers(t: Tx, g: Game, questionIds: string[], round: Round, revert: boolean): Promise<void> {
@@ -139,7 +175,7 @@ async function clearAnswers(t: Tx, g: Game, questionIds: string[], round: Round,
     const finaleFactor = round === 4 ? 1 : 0;
     await t.execute(sql`
       UPDATE player p SET
-        score = p.score - agg.points * ${scoreFactor}::int,
+        score = GREATEST(0, p.score - agg.points * ${scoreFactor}::int),
         finale_score = GREATEST(0, p.finale_score - agg.points * ${finaleFactor}::int),
         correct_count = GREATEST(0, p.correct_count - agg.correct),
         total_answered = GREATEST(0, p.total_answered - agg.answered),
@@ -197,7 +233,7 @@ export async function listGames() {
       phase: game.phase,
       current_round: game.current_round,
       created_at: game.created_at,
-      player_count: sql<number>`(SELECT count(*)::int FROM player p WHERE p.game_id = "game"."id")`.mapWith(Number),
+      player_count: game.player_count,
       question_count: sql<number>`(SELECT count(*)::int FROM question q WHERE q.game_id = "game"."id")`.mapWith(Number),
     })
     .from(game)
@@ -292,7 +328,7 @@ export async function joinGame({
         const row = Object.keys(patch).length
           ? (await t.update(player).set(patch).where(eq(player.id, existing.id)).returning())[0]
           : existing;
-        await touchPresence(t, row.id, g.id);
+        await touchPresence(t, row.id, g.id, row.qualified);
         return { player: row, token: await signPlayerToken({ gameId: g.id, playerId: row.id }), gameId: g.id, rejoined: true };
       }
     }
@@ -321,7 +357,8 @@ export async function joinGame({
     }
     if (Number(n) >= MAX_PLAYERS) throw new HttpError(409, "GAME_FULL", `This game is full (${MAX_PLAYERS} players).`);
 
-    // Player and presence in one statement.
+    // Player, presence and the game's counters in one statement. A player joining mid-question
+    // (rounds 1-3) is online and may answer, so the question waits for them too.
     const inserted = await t.execute<Player>(sql`
       WITH ins AS (
         INSERT INTO player (game_id, name, name_key, avatar)
@@ -330,6 +367,14 @@ export async function joinGame({
       ), pres AS (
         INSERT INTO player_presence (player_id, game_id, last_seen_at)
         SELECT id, ${g.id}, now() FROM ins
+      ), counters AS (
+        UPDATE game SET
+          player_count = game.player_count + 1,
+          eligible_ids = CASE WHEN game.phase = 'QUESTION' AND game.current_round <> 4
+                              THEN array_append(game.eligible_ids, ins.id) ELSE game.eligible_ids END,
+          eligible_count = CASE WHEN game.phase = 'QUESTION' AND game.current_round <> 4
+                                THEN game.eligible_count + 1 ELSE game.eligible_count END
+        FROM ins WHERE game.id = ${g.id}
       )
       SELECT * FROM ins`);
     const row = inserted.rows[0];
@@ -337,45 +382,121 @@ export async function joinGame({
   });
 }
 
-async function touchPresence(t: Tx, playerId: string, gameId: string): Promise<void> {
-  await t
-    .insert(playerPresence)
-    .values({ player_id: playerId, game_id: gameId })
-    .onConflictDoUpdate({ target: playerPresence.player_id, set: { last_seen_at: sql`now()` } });
+/**
+ * Marks a rejoining player as seen and, if a question they may answer is running and doesn't wait
+ * for them yet, adds them to its eligible set. One statement; the caller holds the game lock.
+ */
+async function touchPresence(t: Tx, playerId: string, gameId: string, qualified: boolean): Promise<void> {
+  await t.execute(sql`
+    WITH pres AS (
+      INSERT INTO player_presence (player_id, game_id, last_seen_at)
+      VALUES (${playerId}, ${gameId}, now())
+      ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
+    )
+    UPDATE game SET
+      eligible_ids = array_append(eligible_ids, ${playerId}::uuid),
+      eligible_count = eligible_count + 1
+    WHERE id = ${gameId} AND phase = 'QUESTION' AND NOT timer_expired AND NOT (${playerId}::uuid = ANY(eligible_ids))
+      AND (current_round <> 4 OR ${qualified}::boolean)`);
 }
 
-/** Marks the player as seen. Throws 401 PLAYER_UNKNOWN if they were kicked or never existed. */
+/**
+ * Marks the player as seen. Throws 401 PLAYER_UNKNOWN if they were kicked or never existed.
+ *
+ * One statement, no game lock. It also reports (from a lockless read) whether a running question
+ * doesn't wait for this player yet — a phone that was asleep when it started and just woke up.
+ * Only then a second, separate statement adds them to the eligible set. Separate on purpose: the
+ * presence row lock is released before the game row is touched, so this can't deadlock with the
+ * answer statement (game row → presence row).
+ */
 export async function heartbeat(gameId: string, playerId: string): Promise<void> {
-  const result = await getDb().execute(sql`
-    INSERT INTO player_presence (player_id, game_id, last_seen_at)
-    SELECT p.id, p.game_id, now() FROM player p WHERE p.id = ${playerId} AND p.game_id = ${gameId}
-    ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
-    RETURNING player_id`);
-  if (result.rows.length === 0) throw new HttpError(401, "PLAYER_UNKNOWN", "You're no longer in this game. Join again.");
+  const result = await getDb().execute<{ player_id: string; missing: boolean }>(sql`
+    WITH pres AS (
+      INSERT INTO player_presence (player_id, game_id, last_seen_at)
+      SELECT p.id, p.game_id, now() FROM player p WHERE p.id = ${playerId} AND p.game_id = ${gameId}
+      ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
+      RETURNING player_id
+    )
+    SELECT pres.player_id, EXISTS (
+      SELECT 1 FROM game g JOIN player p ON p.id = pres.player_id
+      WHERE g.id = ${gameId} AND g.phase = 'QUESTION' AND NOT g.timer_expired
+        AND NOT (pres.player_id = ANY(g.eligible_ids)) AND (g.current_round <> 4 OR p.qualified)
+    ) AS missing
+    FROM pres`);
+  const row = result.rows[0];
+  if (!row) throw new HttpError(401, "PLAYER_UNKNOWN", "You're no longer in this game. Join again.");
+  if (row.missing) {
+    await getDb().execute(sql`
+      UPDATE game SET eligible_ids = array_append(eligible_ids, ${playerId}::uuid), eligible_count = eligible_count + 1
+      WHERE id = ${gameId} AND phase = 'QUESTION' AND NOT timer_expired AND NOT (${playerId}::uuid = ANY(eligible_ids))
+        AND (current_round <> 4 OR EXISTS (SELECT 1 FROM player WHERE id = ${playerId} AND qualified))`);
+  }
 }
 
-export async function kickPlayer(gameId: string, playerId: string): Promise<void> {
+/**
+ * Removes a player (their answers and presence go with them) and keeps the counters right in the
+ * same statement. If they were the last one the running question waited for, fast advance re-checks.
+ */
+export async function kickPlayer(gameId: string, playerId: string, opts: ActionOptions = {}): Promise<void> {
   await tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
-    const rows = await t
-      .delete(player)
-      .where(and(eq(player.id, playerId), eq(player.game_id, g.id)))
-      .returning({ id: player.id });
-    if (!rows[0]) throw new HttpError(404, "PLAYER_NOT_FOUND", "That player isn't in this game.");
-    await patchGame(t, g.id, {});
+    const { g, now } = await lockGame(t, gameId, opts.expect);
+    // The statement's snapshot still sees the player's answer (the FK cascade runs after it).
+    const res = await t.execute<{ answered_count: number; eligible_count: number }>(sql`
+      WITH del AS (
+        DELETE FROM player WHERE id = ${playerId} AND game_id = ${g.id} RETURNING id
+      ), had AS (
+        SELECT count(*)::int AS n FROM answer a, del
+        WHERE a.player_id = del.id AND a.question_id = ${g.active_question_id}
+      )
+      UPDATE game SET
+        player_count = GREATEST(0, game.player_count - 1),
+        answered_count = GREATEST(0, game.answered_count - (SELECT n FROM had)),
+        eligible_ids = array_remove(game.eligible_ids, del.id),
+        eligible_count = cardinality(array_remove(game.eligible_ids, del.id))
+      FROM del WHERE game.id = ${g.id}
+      RETURNING game.answered_count, game.eligible_count`);
+    const next = res.rows[0];
+    if (!next) throw new HttpError(404, "PLAYER_NOT_FOUND", "That player isn't in this game.");
+    await fastAdvanceIfDone(t, { ...g, answered_count: Number(next.answered_count), eligible_count: Number(next.eligible_count) }, now);
   });
 }
 
-export async function toggleFinalist(gameId: string, playerId: string): Promise<{ qualified: boolean }> {
+/**
+ * Flips a player's finalist flag. During a round 4 question the eligible set follows: a new
+ * finalist who is online joins it; an ex-finalist who hasn't answered leaves it (and fast advance
+ * re-checks).
+ */
+export async function toggleFinalist(gameId: string, playerId: string, opts: ActionOptions = {}): Promise<{ qualified: boolean }> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g, now } = await lockGame(t, gameId, opts.expect);
     const [row] = await t
       .update(player)
       .set({ qualified: sql`NOT ${player.qualified}` })
       .where(and(eq(player.id, playerId), eq(player.game_id, g.id)))
       .returning({ qualified: player.qualified });
     if (!row) throw new HttpError(404, "PLAYER_NOT_FOUND", "That player isn't in this game.");
-    await patchGame(t, g.id, {});
+    if (g.phase === "QUESTION" && g.current_round === 4 && g.active_question_id) {
+      const res = await t.execute<{ answered_count: number; eligible_count: number }>(sql`
+        WITH s AS (
+          SELECT CASE
+            WHEN ${row.qualified}::boolean AND NOT (${playerId}::uuid = ANY(g.eligible_ids))
+                 AND EXISTS (SELECT 1 FROM player_presence pp WHERE pp.player_id = ${playerId}
+                             AND pp.last_seen_at > now() - make_interval(secs => ${PRESENCE_WINDOW_MS / 1000}::int))
+              THEN array_append(g.eligible_ids, ${playerId}::uuid)
+            WHEN NOT ${row.qualified}::boolean
+                 AND NOT EXISTS (SELECT 1 FROM answer a WHERE a.player_id = ${playerId} AND a.question_id = g.active_question_id)
+              THEN array_remove(g.eligible_ids, ${playerId}::uuid)
+            ELSE g.eligible_ids END AS ids
+          FROM game g WHERE g.id = ${g.id}
+        )
+        UPDATE game SET eligible_ids = s.ids, eligible_count = cardinality(s.ids)
+        FROM s WHERE game.id = ${g.id}
+        RETURNING game.answered_count, game.eligible_count`);
+      const c = res.rows[0];
+      await fastAdvanceIfDone(t, { ...g, answered_count: Number(c.answered_count), eligible_count: Number(c.eligible_count) }, now);
+    } else {
+      await patchGame(t, g.id, {});
+    }
     return row;
   });
 }
@@ -393,64 +514,87 @@ type AnswerRow = {
   active_question_id: string | null;
   current_round: number;
   active_options: { slot: string }[];
-  auto_run: boolean;
   settings: unknown;
   now_ms: number;
   player_id: string | null;
   qualified: boolean | null;
   inserted: { choice: string; response_ms: number } | null;
+  counts: { answered: number; eligible: number } | null;
   existing: { choice: string; response_ms: number } | null;
 };
 
 /**
- * One statement, one round trip, no exclusive lock: 30 phones answering at once run in parallel.
- * `FOR SHARE` on the game row still orders every answer against a reveal (which takes
- * `FOR UPDATE`), so an answer either lands before the reveal scores it or sees the question closed.
+ * One statement, one round trip. It locks the game row (`FOR UPDATE`) only for the statement's own
+ * server-side execution — no network round trip happens while it's held — so 30 answers queue for
+ * microseconds each, and every answer is ordered against a reveal: it either lands before the
+ * reveal scores it or sees the question closed. FOR UPDATE rather than FOR SHARE because the same
+ * statement bumps the counters on that row (share → exclusive upgrades deadlock under concurrency).
+ *
  * The open/finalist/option checks live in the INSERT's WHERE; when nothing is inserted, the same
- * row tells us why. First answer locks (`ON CONFLICT DO NOTHING`).
+ * row tells us why, checked in this order: closed → not a finalist → invalid choice → duplicate.
+ * First answer locks (`ON CONFLICT DO NOTHING`).
  */
 export async function submitAnswer(gameId: string, playerId: string, choice: string): Promise<SubmitResult> {
-  const res = await getDb().execute<AnswerRow>(sql`
-    WITH g AS (
-      SELECT id, phase, timer_expired, question_ends_at, question_started_at, active_question_id,
-             current_round, active_options, auto_run, settings,
-             (extract(epoch from now()) * 1000)::float8 AS now_ms
-      FROM game WHERE id = ${gameId} FOR SHARE
-    ),
-    p AS (SELECT id, qualified FROM player WHERE id = ${playerId} AND game_id = ${gameId}),
-    ins AS (
-      INSERT INTO answer (question_id, player_id, game_id, choice, response_ms)
-      SELECT g.active_question_id, p.id, g.id, ${choice},
-             greatest(0, round(g.now_ms - extract(epoch from coalesce(g.question_started_at, now())) * 1000))::int
-      FROM g, p
-      WHERE g.phase = 'QUESTION' AND NOT g.timer_expired
-        AND g.active_question_id IS NOT NULL AND g.question_ends_at IS NOT NULL
-        AND g.now_ms <= extract(epoch from g.question_ends_at) * 1000 + ${ANSWER_GRACE_MS}
-        AND (g.current_round <> 4 OR p.qualified)
-        AND g.active_options @> jsonb_build_array(jsonb_build_object('slot', ${choice}::text))
-      ON CONFLICT (question_id, player_id) DO NOTHING
-      RETURNING choice, response_ms
-    ),
-    pres AS (
-      INSERT INTO player_presence (player_id, game_id, last_seen_at)
-      SELECT p.id, ${gameId}, now() FROM p
-      ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
-    )
-    SELECT g.phase, g.timer_expired, g.question_ends_at, g.active_question_id, g.current_round,
-           g.active_options, g.auto_run, g.settings, g.now_ms,
-           p.id AS player_id, p.qualified,
-           (SELECT json_build_object('choice', i.choice, 'response_ms', i.response_ms) FROM ins i) AS inserted,
-           (SELECT json_build_object('choice', a.choice, 'response_ms', a.response_ms)
-              FROM answer a WHERE a.question_id = g.active_question_id AND a.player_id = p.id) AS existing
-    FROM g LEFT JOIN p ON true`);
+  let res;
+  try {
+    res = await getDb().execute<AnswerRow>(sql`
+      WITH g AS (
+        SELECT id, phase, timer_expired, question_ends_at, question_started_at, active_question_id,
+               current_round, active_options, settings,
+               (extract(epoch from now()) * 1000)::float8 AS now_ms
+        FROM game WHERE id = ${gameId} FOR UPDATE
+      ),
+      p AS (SELECT id, qualified FROM player WHERE id = ${playerId} AND game_id = ${gameId}),
+      ins AS (
+        INSERT INTO answer (question_id, player_id, game_id, choice, response_ms)
+        SELECT g.active_question_id, p.id, g.id, ${choice},
+               greatest(0, round(g.now_ms - extract(epoch from coalesce(g.question_started_at, now())) * 1000))::int
+        FROM g, p
+        WHERE g.phase = 'QUESTION' AND NOT g.timer_expired
+          AND g.active_question_id IS NOT NULL AND g.question_ends_at IS NOT NULL
+          AND g.now_ms <= extract(epoch from g.question_ends_at) * 1000 + ${ANSWER_GRACE_MS}
+          AND (g.current_round <> 4 OR p.qualified)
+          AND g.active_options @> jsonb_build_array(jsonb_build_object('slot', ${choice}::text))
+        ON CONFLICT (question_id, player_id) DO NOTHING
+        RETURNING player_id, choice, response_ms
+      ),
+      counted AS (
+        UPDATE game SET
+          answered_count = game.answered_count + 1,
+          eligible_ids = CASE WHEN ins.player_id = ANY(game.eligible_ids) THEN game.eligible_ids
+                              ELSE array_append(game.eligible_ids, ins.player_id) END,
+          eligible_count = CASE WHEN ins.player_id = ANY(game.eligible_ids) THEN game.eligible_count
+                                ELSE game.eligible_count + 1 END
+        FROM ins WHERE game.id = ${gameId}
+        RETURNING game.answered_count, game.eligible_count
+      ),
+      pres AS (
+        INSERT INTO player_presence (player_id, game_id, last_seen_at)
+        SELECT p.id, ${gameId}, now() FROM p
+        ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
+      )
+      SELECT g.phase, g.timer_expired, g.question_ends_at, g.active_question_id, g.current_round,
+             g.active_options, g.settings, g.now_ms,
+             p.id AS player_id, p.qualified,
+             (SELECT json_build_object('choice', i.choice, 'response_ms', i.response_ms) FROM ins i) AS inserted,
+             (SELECT json_build_object('answered', c.answered_count, 'eligible', c.eligible_count) FROM counted c) AS counts,
+             (SELECT json_build_object('choice', a.choice, 'response_ms', a.response_ms)
+                FROM answer a WHERE a.question_id = g.active_question_id AND a.player_id = p.id) AS existing
+      FROM g LEFT JOIN p ON true`);
+  } catch (err) {
+    // Kicked between the statement's snapshot and its insert: the answer's FK to player fails.
+    if (isForeignKeyViolation(err)) throw new HttpError(401, "PLAYER_UNKNOWN", "You're no longer in this game. Join again.");
+    throw err;
+  }
 
   const row = res.rows[0];
   if (!row) throw new HttpError(404, "GAME_NOT_FOUND", "That game doesn't exist.");
   if (!row.player_id) throw new HttpError(401, "PLAYER_UNKNOWN", "You're no longer in this game. Join again.");
 
   if (row.inserted) {
+    const done = row.counts !== null && Number(row.counts.eligible) > 0 && Number(row.counts.answered) >= Number(row.counts.eligible);
     const revealed =
-      row.auto_run && settingsOf({ settings: row.settings as Game["settings"] }).fastAdvanceWhenAllAnswered && row.active_question_id
+      done && settingsOf({ settings: row.settings as Game["settings"] }).fastAdvanceWhenAllAnswered && row.active_question_id
         ? await maybeFastAdvance(gameId, row.active_question_id)
         : false;
     return { choice: row.inserted.choice, responseMs: Number(row.inserted.response_ms), duplicate: false, revealed };
@@ -479,35 +623,37 @@ export async function submitAnswer(gameId: string, playerId: string, choice: str
   throw new HttpError(409, "ANSWER_CLOSED", "Time's up. Answers are locked.");
 }
 
-const ALL_ANSWERED_SQL = (gameId: string, questionId: string) => sql`
-  SELECT count(*)::int AS eligible, count(a.player_id)::int AS answered
-  FROM game g
-  JOIN player p ON p.game_id = g.id
-  JOIN player_presence pp ON pp.player_id = p.id
-  LEFT JOIN answer a ON a.player_id = p.id AND a.question_id = ${questionId}
-  WHERE g.id = ${gameId}
-    AND (g.current_round <> 4 OR p.qualified)
-    AND pp.last_seen_at > now() - make_interval(secs => ${PRESENCE_WINDOW_MS / 1000}::int)`;
+function isForeignKeyViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e?.code === "23503" || e?.cause?.code === "23503";
+}
 
-async function allAnswered(db: Pick<Tx, "execute">, gameId: string, questionId: string): Promise<boolean> {
-  const res = await db.execute<{ eligible: number; answered: number }>(ALL_ANSWERED_SQL(gameId, questionId));
-  const { eligible, answered } = res.rows[0] ?? { eligible: 0, answered: 0 };
-  return Number(eligible) > 0 && Number(answered) >= Number(eligible);
+/** Everyone the running question waits for has answered (see "Counters" at the top). */
+function everyoneAnswered(g: Pick<Game, "answered_count" | "eligible_count">): boolean {
+  return Number(g.eligible_count) > 0 && Number(g.answered_count) >= Number(g.eligible_count);
 }
 
 /**
- * Auto-run "everyone answered → reveal now". Checked without a lock first (cheap, runs after every
- * answer); only when it looks complete do we take the game lock, re-check under it and reveal once.
+ * "Everyone answered → reveal now" (settings.fastAdvanceWhenAllAnswered), in auto-run AND manual
+ * mode. Caller holds the lock and passes the current counters.
+ */
+async function fastAdvanceIfDone(t: Tx, g: Game, now: number): Promise<boolean> {
+  if (g.phase !== "QUESTION" || g.timer_expired || !g.active_question_id) return false;
+  if (!settingsOf(g).fastAdvanceWhenAllAnswered || !everyoneAnswered(g)) return false;
+  await doReveal(t, g, now, { schedule: true });
+  return true;
+}
+
+/**
+ * Runs only when the answer statement saw the last awaited answer land: take the lock, re-check
+ * the counters under it (another answer's fast advance, a kick or the host may have moved on) and
+ * reveal once.
  */
 async function maybeFastAdvance(gameId: string, questionId: string): Promise<boolean> {
-  if (!(await allAnswered(getDb(), gameId, questionId))) return false;
   return tx(async (t) => {
     const { g, now } = await lockGame(t, gameId);
-    if (g.phase !== "QUESTION" || g.active_question_id !== questionId || !g.auto_run) return false;
-    if (!settingsOf(g).fastAdvanceWhenAllAnswered) return false;
-    if (!(await allAnswered(t, gameId, questionId))) return false;
-    await doReveal(t, g, now, { schedule: true });
-    return true;
+    if (g.active_question_id !== questionId) return false;
+    return fastAdvanceIfDone(t, g, now);
   });
 }
 
@@ -566,6 +712,11 @@ async function startQuestionTx(t: Tx, g: Game, now: number, questionId: string, 
   }
 
   const duration = settings.roundTimers[String(round) as "1"];
+  // Who this question waits for: see "Counters" at the top.
+  const eligibleNow = sql`
+    FROM player p JOIN player_presence pp ON pp.player_id = p.id
+    WHERE p.game_id = ${g.id} AND (${round}::int <> 4 OR p.qualified)
+      AND pp.last_seen_at > now() - make_interval(secs => ${PRESENCE_WINDOW_MS / 1000}::int)`;
   const patch: GamePatch = {
     phase: "QUESTION",
     current_round: round,
@@ -585,6 +736,9 @@ async function startQuestionTx(t: Tx, g: Game, now: number, questionId: string, 
     auto_finish_phase: null,
     completed_question_ids: completed,
     progress: progressOf(await loadBank(t, g.id), completed),
+    answered_count: 0,
+    eligible_ids: sql`(SELECT COALESCE(array_agg(p.id ORDER BY p.joined_at, p.id), '{}'::uuid[]) ${eligibleNow})`,
+    eligible_count: sql`(SELECT count(*)::int ${eligibleNow})`,
   };
   return patchGame(t, g.id, patch);
 }
@@ -613,10 +767,13 @@ async function doReveal(t: Tx, g: Game, now: number, { schedule }: { schedule: b
   });
 
   if (scored.length) {
+    // The stored points are exactly what the player row receives below (0 for a round 4 answer of
+    // someone who is no longer a finalist), so a replay can undo them exactly (clearAnswers).
     await t.execute(sql`
-      UPDATE answer a SET is_correct = v.correct, points = v.points
-      FROM jsonb_to_recordset(${jsonParam(scored)}) AS v(player_id uuid, correct boolean, points int)
-      WHERE a.question_id = ${qid} AND a.player_id = v.player_id`);
+      UPDATE answer a SET is_correct = v.correct,
+        points = CASE WHEN ${round}::int <> 4 OR p.qualified THEN v.points ELSE 0 END
+      FROM jsonb_to_recordset(${jsonParam(scored)}) AS v(player_id uuid, correct boolean, points int), player p
+      WHERE a.question_id = ${qid} AND a.player_id = v.player_id AND p.id = a.player_id`);
     const scoreFactor = round === 4 && settings.finaleResetScores ? 0 : 1;
     const finaleFactor = round === 4 ? 1 : 0;
     await t.execute(sql`
@@ -651,16 +808,15 @@ async function doReveal(t: Tx, g: Game, now: number, { schedule }: { schedule: b
     auto_next_at: auto ? new Date(now + settings.autoAdvanceDelaySec * 1000) : null,
     auto_finish_phase: finish,
   });
-  if (auto && settings.autoAdvanceDelaySec === 0) return advance(t, next, now, bank);
   return next;
 }
 
 /** From a reveal: the round's finish phase if one is due, else the next unplayed question, else finish. */
-async function advance(t: Tx, g: Game, now: number, bank?: BankRow[]): Promise<Game> {
+async function advance(t: Tx, g: Game, now: number): Promise<Game> {
   if (g.auto_finish_phase === "FINALE_PODIUM" || g.auto_finish_phase === "LEADERBOARD") {
     return finishTo(t, g, g.auto_finish_phase);
   }
-  const next = nextUnplayed(bank ?? (await loadBank(t, g.id)), g.current_round, g.completed_question_ids);
+  const next = nextUnplayed(await loadBank(t, g.id), g.current_round, g.completed_question_ids);
   if (!next) return finishTo(t, g, finishPhaseFor(g.current_round));
   return startQuestionTx(t, g, now, next.id, { keepAutoRun: true });
 }
@@ -671,17 +827,74 @@ function finishTo(t: Tx, g: Game, phase: "LEADERBOARD" | "FINALE_PODIUM"): Promi
 
 export type TickResult = { advanced: boolean; phase: Phase };
 
+/** Per IP: a venue's phones share one NAT address, and each ticks about once per question. */
+export const TICK_RATE_LIMIT = { limit: 120, windowSec: 60 } as const;
+
+type TickProbe = {
+  id: string | null;
+  phase: Phase | null;
+  timer_expired: boolean | null;
+  auto_run: boolean | null;
+  ends_ms: number | null;
+  next_ms: number | null;
+  now_ms: number;
+  hits: number | null;
+};
+
+const PROBE_COLUMNS = sql`g.id, g.phase, g.timer_expired, g.auto_run,
+  (extract(epoch from g.question_ends_at) * 1000)::float8 AS ends_ms,
+  (extract(epoch from g.auto_next_at) * 1000)::float8 AS next_ms,
+  (extract(epoch from now()) * 1000)::float8 AS now_ms`;
+
+/** Is a deadline due by the DATABASE clock? Same rules as the locked re-check in tickLocked. */
+function tickDue(p: TickProbe): boolean {
+  const now = Number(p.now_ms);
+  if (p.phase === "QUESTION" && !p.timer_expired && p.ends_ms !== null) return Number(p.ends_ms) + ANSWER_GRACE_MS <= now;
+  if (p.phase === "REVEAL" && p.auto_run && p.next_ms !== null) return Number(p.next_ms) <= now;
+  return false;
+}
+
 /**
  * Called by any client when it thinks a deadline passed. Advances only if the DATABASE clock agrees:
  *   - QUESTION: `question_ends_at + 750 ms grace <= now()` → timer expires; reveal when
  *     autoRevealOnTimeout or auto-run.
  *   - REVEAL in auto-run: `auto_next_at <= now()` → next question or the round's finish phase.
- * The game-row lock makes it idempotent: of N concurrent ticks, one advances, the rest see the new
- * state and do nothing.
+ * Cheap first: one lockless read (with the rate-limit hit in the same statement for tickByCode);
+ * a tick that isn't due ends there. A due one locks with SKIP LOCKED: if another caller (or an
+ * admin action / answer) holds the lock, this one returns advanced:false at once instead of
+ * queueing — the holder is advancing, and the client retries if the deadline is still current.
+ * Of N concurrent due ticks one advances; the rest skip or see the new state and do nothing.
  */
 export async function tick(gameId: string): Promise<TickResult> {
+  const res = await getDb().execute<TickProbe>(sql`SELECT ${PROBE_COLUMNS}, NULL::int AS hits FROM game g WHERE g.id = ${gameId}`);
+  const probe = res.rows[0];
+  if (!probe) throw new HttpError(404, "GAME_NOT_FOUND", "That game doesn't exist.");
+  return tickDue(probe) ? tickLocked(gameId, probe.phase as Phase) : { advanced: false, phase: probe.phase as Phase };
+}
+
+/** `tick` for the public route: by game code, with the per-IP rate limit in the same round trip. */
+export async function tickByCode(code: string, rateKey: string): Promise<TickResult> {
+  const res = await getDb().execute<TickProbe>(sql`
+    WITH rl AS (${rateLimitHit(rateKey, TICK_RATE_LIMIT.windowSec)})
+    SELECT ${PROBE_COLUMNS}, (SELECT count FROM rl) AS hits
+    FROM (SELECT 1) AS one LEFT JOIN game g ON g.code = ${code}`);
+  const probe = res.rows[0];
+  if (Number(probe?.hits ?? 0) > TICK_RATE_LIMIT.limit) {
+    throw new HttpError(429, "TOO_MANY_TICKS", "Too many requests from this network. Wait a moment.");
+  }
+  if (!probe?.id) throw new HttpError(404, "GAME_NOT_FOUND", "No game with that code.");
+  return tickDue(probe) ? tickLocked(probe.id, probe.phase as Phase) : { advanced: false, phase: probe.phase as Phase };
+}
+
+async function tickLocked(gameId: string, seenPhase: Phase): Promise<TickResult> {
   return tx(async (t) => {
-    const { g, now } = await lockGame(t, gameId);
+    const rows = await t
+      .select({ g: game, now: dbNowMs })
+      .from(game)
+      .where(eq(game.id, gameId))
+      .for("update", { skipLocked: true });
+    if (!rows[0]) return { advanced: false, phase: seenPhase }; // busy (or just deleted)
+    const { g, now } = rows[0];
     const phase = g.phase as Phase;
     if (phase === "QUESTION" && !g.timer_expired && g.question_ends_at) {
       if (new Date(g.question_ends_at).getTime() + ANSWER_GRACE_MS > now) return { advanced: false, phase };
@@ -702,10 +915,10 @@ export async function tick(gameId: string): Promise<TickResult> {
 }
 
 /** Starts a round in auto-run: plays its unplayed questions in order (replays it if all were played). */
-export async function startRound(gameId: string, roundInput: number): Promise<Game> {
+export async function startRound(gameId: string, roundInput: number, opts: ActionOptions = {}): Promise<Game> {
   const round = asRound(roundInput);
   return tx(async (t) => {
-    const { g, now } = await lockGame(t, gameId);
+    const { g, now } = await lockGame(t, gameId, opts.expect);
     const bank = await loadBank(t, g.id);
     const inRound = bank.filter((q) => q.round === round);
     if (inRound.length === 0) throw new HttpError(409, "NO_QUESTIONS", `Round ${round} has no questions yet.`);
@@ -721,42 +934,42 @@ export async function startRound(gameId: string, roundInput: number): Promise<Ga
 }
 
 /** Manual mode: run one specific question (turns auto-run off). */
-export async function startQuestion(gameId: string, questionId: string): Promise<Game> {
+export async function startQuestion(gameId: string, questionId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g, now } = await lockGame(t, gameId);
+    const { g, now } = await lockGame(t, gameId, opts.expect);
     return startQuestionTx(t, g, now, questionId, { keepAutoRun: false });
   });
 }
 
 /** Manual mode: the next unplayed question of the current round. */
-export async function startNextQuestion(gameId: string): Promise<Game> {
+export async function startNextQuestion(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g, now } = await lockGame(t, gameId);
+    const { g, now } = await lockGame(t, gameId, opts.expect);
     const next = nextUnplayed(await loadBank(t, g.id), g.current_round, g.completed_question_ids);
     if (!next) throw new HttpError(409, "ROUND_COMPLETE", `Every question in round ${g.current_round} has been played.`);
     return startQuestionTx(t, g, now, next.id, { keepAutoRun: true });
   });
 }
 
-export async function stopAutoRun(gameId: string): Promise<Game> {
+export async function stopAutoRun(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g } = await lockGame(t, gameId, opts.expect);
     return patchGame(t, g.id, AUTO_OFF);
   });
 }
 
 /** Admin reveal of the running question (also before the timer ends). */
-export async function reveal(gameId: string): Promise<Game> {
+export async function reveal(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g, now } = await lockGame(t, gameId);
+    const { g, now } = await lockGame(t, gameId, opts.expect);
     return doReveal(t, g, now, { schedule: true });
   });
 }
 
 /** Stop the timer, reveal (scores once) and go straight on to the next question or the finish phase. */
-export async function skipQuestion(gameId: string): Promise<Game> {
+export async function skipQuestion(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g, now } = await lockGame(t, gameId);
+    const { g, now } = await lockGame(t, gameId, opts.expect);
     const phase = g.phase as Phase;
     if (phase === "QUESTION") {
       const revealed = await doReveal(t, g, now, { schedule: false });
@@ -767,9 +980,9 @@ export async function skipQuestion(gameId: string): Promise<Game> {
   });
 }
 
-export async function showLeaderboard(gameId: string): Promise<Game> {
+export async function showLeaderboard(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g } = await lockGame(t, gameId, opts.expect);
     return patchGame(t, g.id, { phase: "LEADERBOARD", ...AUTO_OFF });
   });
 }
@@ -780,10 +993,20 @@ export async function showLeaderboard(gameId: string): Promise<Game> {
  * qualification screen ranks pre-finale scores, so round 4 only becomes current when the finale
  * starts — otherwise `finaleResetScores` would show everyone at 0 during qualification.
  */
-export async function qualify(gameId: string, countInput?: number): Promise<Game> {
+export async function qualify(gameId: string, countInput?: number, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g } = await lockGame(t, gameId, opts.expect);
     const settings = settingsOf(g);
+    // Re-qualifying zeroes finale scores; once a finale question has been revealed that would wipe
+    // a played finale (with finaleResetScores, its only record), so finalists are locked from then.
+    if (g.completed_question_ids.length) {
+      const [played] = await t
+        .select({ id: question.id })
+        .from(question)
+        .where(and(eq(question.game_id, g.id), eq(question.round, 4), sql`${question.id} IN (SELECT jsonb_array_elements_text(${JSON.stringify(g.completed_question_ids)}::jsonb)::uuid)`))
+        .limit(1);
+      if (played) throw new HttpError(409, "FINALE_PLAYED", "The finale has been played, so the finalists are locked. Reset the game to qualify again.");
+    }
     const n = countInput === undefined ? settings.finalistCount : countInput;
     if (n !== 4 && n !== 5) throw new HttpError(400, "INVALID_COUNT", "Finalist count must be 4 or 5.");
     const players = await t.select().from(player).where(eq(player.game_id, g.id));
@@ -802,23 +1025,26 @@ export async function qualify(gameId: string, countInput?: number): Promise<Game
   });
 }
 
-export async function showPodium(gameId: string): Promise<Game> {
+export async function showPodium(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g } = await lockGame(t, gameId, opts.expect);
     return patchGame(t, g.id, { phase: "FINALE_PODIUM", current_round: 4, ...AUTO_OFF });
   });
 }
 
-export async function returnToLobby(gameId: string): Promise<Game> {
+export async function returnToLobby(gameId: string, opts: ActionOptions = {}): Promise<Game> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g } = await lockGame(t, gameId, opts.expect);
     return patchGame(t, g.id, { phase: "LOBBY", ...PRIVATE_RESET, ...AUTO_OFF });
   });
 }
 
-export async function resetGame(gameId: string, { keepPlayers = false }: { keepPlayers?: boolean } = {}): Promise<Game> {
+export async function resetGame(
+  gameId: string,
+  { keepPlayers = false, expect }: { keepPlayers?: boolean } & ActionOptions = {},
+): Promise<Game> {
   return tx(async (t) => {
-    const { g } = await lockGame(t, gameId);
+    const { g } = await lockGame(t, gameId, expect);
     await t.delete(answer).where(eq(answer.game_id, g.id));
     if (keepPlayers) {
       await t
@@ -835,6 +1061,7 @@ export async function resetGame(gameId: string, { keepPlayers = false }: { keepP
       ...AUTO_OFF,
       completed_question_ids: [],
       progress: progressOf(await loadBank(t, g.id), []),
+      player_count: sql`(SELECT count(*)::int FROM player WHERE game_id = ${g.id})`,
     });
   });
 }
@@ -882,7 +1109,7 @@ export async function createQuestion(gameId: string, input: QuestionInput, files
   // Heavy work before taking the game lock.
   let processed: ProcessedImage[];
   try {
-    processed = await Promise.all(files.map((f) => processImage(f)));
+    processed = await processQuestionImages(files);
   } catch (err) {
     if (err instanceof ImageRejectedError) throw new HttpError(err.status, err.code, err.message);
     throw err;

@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /**
  * Column names are snake_case on purpose: Neon Realtime builds live rows from Postgres result
@@ -82,6 +83,23 @@ export const game = pgTable(
     progress: jsonb("progress").$type<Progress>().notNull().default({ totals: {}, completed: {} }),
     completed_question_ids: jsonb("completed_question_ids").$type<string[]>().notNull().default([]),
     settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * Counters kept on the game row by the engine so the public live query reads this row only
+     * (correlated count(*) subqueries made Neon Realtime re-run the query on every answer, and the
+     * phase change behind them waited). See engine.ts "Counters".
+     */
+    player_count: integer("player_count").notNull().default(0),
+    /** Answers to the active question. */
+    answered_count: integer("answered_count").notNull().default(0),
+    /**
+     * Who the running question waits for: players allowed to answer (finalists in round 4) who were
+     * online (seen < 30 s) when it started, plus anyone who joins, rejoins, heartbeats or answers
+     * while it runs, minus kicked players. `eligible_count` = cardinality, shown as "x of y" and used by fast advance.
+     */
+    eligible_ids: uuid("eligible_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    eligible_count: integer("eligible_count").notNull().default(0),
+    /** Bumped by a BEFORE UPDATE trigger on every write; clients drop rows older than what they hold. */
+    version: integer("version").notNull().default(0),
     created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

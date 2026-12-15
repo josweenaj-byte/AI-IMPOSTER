@@ -35,9 +35,11 @@ import * as stateRoute from "@/app/api/games/[code]/state/route";
 import * as tickRoute from "@/app/api/games/[code]/tick/route";
 import * as health from "@/app/api/health/route";
 import * as time from "@/app/api/time/route";
+import { sql } from "drizzle-orm";
+
 import { ADMIN_COOKIE, signAdminToken } from "@/lib/auth/admin";
 import { signPlayerToken } from "@/lib/auth/player";
-import { closeDb } from "@/lib/db/client";
+import { closeDb, getDb } from "@/lib/db/client";
 import { resetRateLimit } from "@/lib/rate-limit";
 import { proxy } from "@/proxy";
 
@@ -70,8 +72,9 @@ beforeEach(() => jar.clear());
 
 afterAll(async () => {
   for (const ip of ips) {
-    await resetRateLimit(`login:${ip}`);
+    for (const name of ["admin", "nobody"]) await resetRateLimit(`login:${ip}:${name}`);
     await resetRateLimit(`join:${ip}`);
+    await resetRateLimit(`tick:${ip}`);
   }
   await cleanup();
   await closeDb();
@@ -106,9 +109,11 @@ describe("admin auth", () => {
     expect((await adminGames.GET()).status).toBe(401);
   });
 
-  it("logs in, rejects bad passwords, and rate-limits to 10 attempts per 15 minutes", async () => {
+  it("logs in, rejects bad passwords, and rate-limits to 10 attempts per 10 minutes per IP + username", async () => {
     const ip = `192.0.2.${Math.floor(Math.random() * 250)}`;
-    await resetRateLimit(`login:${ip}`);
+    ips.add(ip);
+    await resetRateLimit(`login:${ip}:admin`);
+    await resetRateLimit(`login:${ip}:nobody`);
     const bad = await login.POST(req("/api/admin/login", { body: { username: "admin", password: "11215" }, ip }));
     expect(bad.status).toBe(401);
     expect(jar.has(ADMIN_COOKIE)).toBe(false);
@@ -126,8 +131,13 @@ describe("admin auth", () => {
     }
     expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
     expect(statuses[10]).toBe(429);
-    // Even the right password is refused while limited.
+    // Even the right password is refused while limited (also spelled differently).
     expect((await login.POST(req("/api/admin/login", { body: { username: "admin", password: "11216" }, ip }))).status).toBe(429);
+    expect((await login.POST(req("/api/admin/login", { body: { username: " ADMIN ", password: "11216" }, ip }))).status).toBe(429);
+    const locked = await login.POST(req("/api/admin/login", { body: { username: "admin", password: "11216" }, ip }));
+    expect((await body(locked)).error).toEqual({ code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Try again in 15 minutes." });
+    // Someone guessing other names on the same venue IP doesn't share the admin's counter.
+    expect((await login.POST(req("/api/admin/login", { body: { username: "nobody", password: "x" }, ip }))).status).toBe(401);
   });
 
   it("proxy redirects signed-out /admin pages to /admin/login, but not the login page", async () => {
@@ -153,6 +163,8 @@ describe("game over HTTP", () => {
     expect(game.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
     const id = game.id as string;
     const code = game.code as string;
+    // One player below: keep the question open after their answer (fast advance would reveal it).
+    await adminGame.PATCH(req(`/api/admin/games/${id}`, { method: "PATCH", body: { settings: { fastAdvanceWhenAllAnswered: false } } }), p({ id }));
 
     // Upload validation.
     const formFor = async (fields: Record<string, string>, n: number, extra?: Blob) => {
@@ -201,8 +213,24 @@ describe("game over HTTP", () => {
     // Host starts round 3 in manual mode.
     await signIn();
     const qid = r3q.id as string;
-    const start = await adminActions.POST(req(`/api/admin/games/${id}/actions`, { body: { action: "start_question", questionId: qid } }), p({ id }));
+    const start = await adminActions.POST(
+      req(`/api/admin/games/${id}/actions`, { body: { action: "start_question", questionId: qid, expect: { phase: "LOBBY", questionId: null } } }),
+      p({ id }),
+    );
     expect(start.status).toBe(200);
+    // A second click from a console that still shows the lobby is refused, and changes nothing.
+    const stale = await adminActions.POST(
+      req(`/api/admin/games/${id}/actions`, { body: { action: "reveal", expect: { phase: "LOBBY", questionId: null } } }),
+      p({ id }),
+    );
+    expect(stale.status).toBe(409);
+    expect((await body(stale)).error).toEqual({ code: "STALE_STATE", message: "The game moved on. Check the screen and try again." });
+    expect((await gameRow(id)).phase).toBe("QUESTION");
+    const badExpect = await adminActions.POST(
+      req(`/api/admin/games/${id}/actions`, { body: { action: "reveal", expect: { phase: "NOPE", questionId: qid } } }),
+      p({ id }),
+    );
+    expect(badExpect.status).toBe(400);
     jar.clear();
 
     // Payload scan: /state, live seals, and the image route while the question runs.
@@ -309,5 +337,17 @@ describe("game over HTTP", () => {
     expect(await body(h)).toEqual({ ok: true, db: "ok" });
     expect((await stateRoute.GET(req(`/api/games/ZZZZZZ/state`), p({ code: "ZZZZZZ" }))).status).toBe(404);
     expect((await stateRoute.GET(req(`/api/games/%3Cscript%3E/state`), p({ code: "<script>" }))).status).toBe(404);
+  });
+
+  it("tick: 404 for an unknown game, 429 past 120 per minute per IP", async () => {
+    const ip = `198.51.100.${Math.floor(Math.random() * 250)}`;
+    ips.add(ip);
+    await resetRateLimit(`tick:${ip}`);
+    const unknown = await tickRoute.POST(req(`/api/games/ZZZZZZ/tick`, { method: "POST", ip }), p({ code: "ZZZZZZ" }));
+    expect(unknown.status).toBe(404);
+    await getDb().execute(sql`UPDATE rate_limit SET count = 120 WHERE key = ${`tick:${ip}`}`);
+    const limited = await tickRoute.POST(req(`/api/games/ZZZZZZ/tick`, { method: "POST", ip }), p({ code: "ZZZZZZ" }));
+    expect(limited.status).toBe(429);
+    expect((await body(limited)).error.code).toBe("TOO_MANY_TICKS");
   });
 });

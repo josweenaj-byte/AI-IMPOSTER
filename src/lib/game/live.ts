@@ -41,10 +41,13 @@ const PUBLIC_COLUMNS = `g.id, g.code, g.name, g.rehearsal, g.phase, g.current_ro
     'finaleResetScores', COALESCE((g.settings->>'finaleResetScores')::boolean, false),
     'mirrorImagesToPlayers', COALESCE((g.settings->>'mirrorImagesToPlayers')::boolean, false)
   ) AS public_settings,
-  (SELECT count(*)::int FROM answer a WHERE a.game_id = g.id AND a.question_id = g.active_question_id) AS answered_count,
-  (SELECT count(*)::int FROM player ep WHERE ep.game_id = g.id AND (g.current_round <> 4 OR ep.qualified)) AS eligible_count,
-  (SELECT count(*)::int FROM player cp WHERE cp.game_id = g.id) AS player_count`;
+  g.answered_count, g.eligible_count, g.player_count, g.version`;
 
+/**
+ * The game row ONLY: no joins, no subqueries. The counters are kept on the row by the engine, so an
+ * answer is one exact row patch for Realtime instead of a partial refresh of a correlated count
+ * (which made later commits, e.g. QUESTION→REVEAL, wait behind the refresh).
+ */
 export function publicStateQuery(gameId: string): LiveDef<PublicStateRow> {
   return { sql: `SELECT ${PUBLIC_COLUMNS} FROM game g WHERE g.id = $1`, params: [gameId] };
 }
