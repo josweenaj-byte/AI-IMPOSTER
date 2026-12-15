@@ -131,6 +131,13 @@ describe("normalizeSettings", () => {
     expect(s.mirrorImagesToPlayers).toBe(false);
     expect(normalizeSettings({ finalistCount: 4 }).finalistCount).toBe(4);
   });
+  it("keeps the auto-advance reveal up for at least 1 s (0 used to skip the reveal)", () => {
+    expect(normalizeSettings({ autoAdvanceDelaySec: 0 }).autoAdvanceDelaySec).toBe(1);
+    expect(normalizeSettings({ autoAdvanceDelaySec: -3 }).autoAdvanceDelaySec).toBe(1);
+    expect(normalizeSettings({ autoAdvanceDelaySec: 1 }).autoAdvanceDelaySec).toBe(1);
+    // A stored 0 from before the change is clamped on read too.
+    expect(normalizeSettings({}, { ...normalizeSettings({}), autoAdvanceDelaySec: 0 }).autoAdvanceDelaySec).toBe(1);
+  });
 });
 
 describe("names", () => {
@@ -139,5 +146,26 @@ describe("names", () => {
     expect(nameKey("ＡＧＥＮＴ")).toBe("agent");
     expect(cleanName("  a\u0000b   c ")).toBe("ab c");
     expect(cleanName("x".repeat(40))).toHaveLength(24);
+  });
+  it("gives lookalike names with invisible or bidi characters the same key", () => {
+    const key = nameKey("Ana");
+    for (const lookalike of [
+      "A\u200Bna", // zero-width space
+      "An\u200Da", // zero-width joiner
+      "\uFEFFAna", // BOM
+      "Ana\u2060", // word joiner
+      "\u202EAna\u202C", // right-to-left override … pop
+      "\u2066Ana\u2069", // isolate
+      "A\u200Ena\u200F", // LRM / RLM
+      "An\u00ADa", // soft hyphen
+      "Ana\uFE0F", // variation selector
+      "ＡＮＡ", // fullwidth
+      "  ana ",
+    ]) {
+      expect(nameKey(lookalike), JSON.stringify(lookalike)).toBe(key);
+    }
+    expect(nameKey("Anna")).not.toBe(key);
+    // Display names lose bidi controls and zero-width spaces too.
+    expect(cleanName("\u202EAna\u200B")).toBe("Ana");
   });
 });

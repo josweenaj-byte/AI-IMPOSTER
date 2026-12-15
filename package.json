@@ -25,6 +25,7 @@
     "@neon/realtime": "^0.2.3",
     "@neon/realtime-drizzle": "^0.2.0",
     "@neon/realtime-react": "^0.2.0",
+    "@vercel/functions": "^4.0.1",
     "bcryptjs": "^3.0.3",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",

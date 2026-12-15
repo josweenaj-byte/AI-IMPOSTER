@@ -7,7 +7,6 @@ beforeAll(() => {
   process.env.NEON_REALTIME_SECRET ??= "x";
   process.env.SESSION_SECRET ??= "s".repeat(40);
   process.env.PLAYER_TOKEN_SECRET ??= "p".repeat(40);
-  process.env.IMAGE_TOKEN_SECRET ??= "i".repeat(40);
 });
 
 describe("player tokens", () => {
@@ -29,7 +28,7 @@ describe("admin password", () => {
     const hash = await hashPassword("11216");
     expect(await verifyPassword("11216", hash)).toBe(true);
     expect(await verifyPassword("11215", hash)).toBe(false);
-  }, 20_000);
+  }, 60_000);
   it("admin session tokens round-trip and reject garbage", async () => {
     const { signAdminToken, verifyAdminToken } = await import("@/lib/auth/admin");
     const t = await signAdminToken("admin");

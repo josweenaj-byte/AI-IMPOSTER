@@ -1,5 +1,6 @@
 import "server-only";
 
+import { attachDatabasePool } from "@vercel/functions";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
@@ -20,7 +21,15 @@ export function getDb(): Db {
     // Neon's pooled endpoint (PgBouncer) multiplexes these; 20 lets 30 phones answer in parallel.
     max: 20,
     idleTimeoutMillis: 10_000,
+    // Fail a request fast instead of hanging it when the pool or Neon is stuck.
+    connectionTimeoutMillis: 5_000,
   });
+  // An idle client that errors (Neon restarts, network blips) emits on the pool; without a listener
+  // that error would crash the process. The broken client is discarded and the next query reconnects.
+  pool.on("error", (err) => console.error("[db] idle client error", err.message));
+  // Vercel Fluid compute: keep the instance alive long enough to close idle clients before it is
+  // suspended, so suspended instances don't leak connections. A no-op outside Vercel.
+  attachDatabasePool(pool);
   globalForDb.__aiImposterPool = pool;
   globalForDb.__aiImposterDb = drizzle(pool, { schema });
   return globalForDb.__aiImposterDb;

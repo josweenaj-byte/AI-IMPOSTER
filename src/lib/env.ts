@@ -11,7 +11,6 @@ export type Env = {
   database: string;
   sessionSecret: Uint8Array;
   playerTokenSecret: Uint8Array;
-  imageTokenSecret: Uint8Array;
 };
 
 let cached: Env | undefined;
@@ -38,7 +37,6 @@ export function getEnv(): Env {
     database: new URL(databaseUrl).pathname.slice(1) || "neondb",
     sessionSecret: secret("SESSION_SECRET"),
     playerTokenSecret: secret("PLAYER_TOKEN_SECRET"),
-    imageTokenSecret: secret("IMAGE_TOKEN_SECRET"),
   };
   return cached;
 }

@@ -8,6 +8,9 @@ export const ANSWER_GRACE_MS = 750;
 export const PRESENCE_WINDOW_MS = 30_000;
 export const MAX_PLAYERS = 30;
 export const NAME_MAX = 24;
+/** Reveal hold in an auto-run round. At least 1 s: 0 skipped straight past the reveal. */
+export const AUTO_ADVANCE_MIN_SEC = 1;
+export const AUTO_ADVANCE_MAX_SEC = 15;
 
 export const DEFAULT_SETTINGS: GameSettings = {
   finalistCount: 5,
@@ -45,7 +48,9 @@ export function normalizeSettings(partial: unknown, base: GameSettings = DEFAULT
     mirrorImagesToPlayers: bool("mirrorImagesToPlayers"),
     autoRevealOnTimeout: bool("autoRevealOnTimeout"),
     autoAdvanceDelaySec:
-      p.autoAdvanceDelaySec === undefined ? base.autoAdvanceDelaySec : Math.round(clamp(num(p.autoAdvanceDelaySec, base.autoAdvanceDelaySec), 0, 15)),
+      p.autoAdvanceDelaySec === undefined
+        ? clamp(base.autoAdvanceDelaySec, AUTO_ADVANCE_MIN_SEC, AUTO_ADVANCE_MAX_SEC)
+        : Math.round(clamp(num(p.autoAdvanceDelaySec, base.autoAdvanceDelaySec), AUTO_ADVANCE_MIN_SEC, AUTO_ADVANCE_MAX_SEC)),
     fastAdvanceWhenAllAnswered: bool("fastAdvanceWhenAllAnswered"),
   };
 }
@@ -136,11 +141,23 @@ export function finishPhaseFor(round: number): "LEADERBOARD" | "FINALE_PODIUM" {
   return round === 4 ? "FINALE_PODIUM" : "LEADERBOARD";
 }
 
-/** Normalised, comparison-safe name key (case-, whitespace- and width-insensitive). */
+/**
+ * Invisible code points: zero-width spaces/joiners, bidi marks and overrides (U+200E/F, U+202A–E,
+ * U+2066–9, U+061C), BOM, soft hyphen, variation selectors, Hangul fillers… (Unicode
+ * Default_Ignorable_Code_Point), plus control characters.
+ */
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cc}]/gu;
+/** Bidi controls and zero-width spaces only: dropped from display names (ZWJ / VS kept for emoji). */
+const DISPLAY_STRIP = /[\p{Cc}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
+
+/**
+ * Normalised, comparison-safe name key: NFKC (width, ligatures, compatibility forms), invisible
+ * characters removed, whitespace collapsed, case folded. "Ana", "ＡＮＡ" and "A\u200Bna" share a key.
+ */
 export function nameKey(name: string): string {
-  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  return name.normalize("NFKC").replace(INVISIBLE, "").trim().replace(/\s+/g, " ").toLowerCase().normalize("NFKC");
 }
 
 export function cleanName(name: string): string {
-  return name.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, "").trim().replace(/\s+/g, " ").slice(0, NAME_MAX);
+  return name.normalize("NFKC").replace(DISPLAY_STRIP, "").trim().replace(/\s+/g, " ").slice(0, NAME_MAX);
 }
