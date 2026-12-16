@@ -1,0 +1,12 @@
+# Never upload local secrets or test output to Vercel.
+.env*
+!.env.example
+node_modules
+.next
+out
+coverage
+playwright-report
+test-results
+.impeccable
+*.log
+.DS_Store
