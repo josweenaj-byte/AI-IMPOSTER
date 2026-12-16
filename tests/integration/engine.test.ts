@@ -180,7 +180,7 @@ describe("tick", () => {
     expect(results.filter((r) => r.advanced)).toHaveLength(1);
     const ps = await players(g.id);
     expect(ps.find((p) => p.name === "Tia")).toMatchObject({ score: 100, correct_count: 1, total_answered: 1 });
-    expect(ps.find((p) => p.name === "Tom")).toMatchObject({ score: 0, total_answered: 1 });
+    expect(ps.find((p) => p.name === "Tom")).toMatchObject({ score: -100, total_answered: 1 });
   });
 
   it("waits out the 750 ms answer grace before revealing", async () => {
@@ -454,7 +454,7 @@ describe("rules kept from the old server, holes fixed", () => {
     const g = await makeGame({});
     const img = await (await import("./helpers")).tinyImage();
     await expectHttp(engine.createQuestion(g.id, { round: 2, aiIndex: 0 }, [img]), 400, "WRONG_IMAGE_COUNT");
-    await expectHttp(engine.createQuestion(g.id, { round: 2, aiIndex: 2 }, [img, img]), 400, "AI_IMAGE_REQUIRED");
+    await expectHttp(engine.createQuestion(g.id, { round: 2, aiIndex: 2 }, [img, img]), 400, "AI_IMAGES_REQUIRED");
     await expectHttp(engine.createQuestion(g.id, { round: 1 }, [img]), 400, "CORRECT_ANSWER_REQUIRED");
     await expectHttp(engine.createQuestion(g.id, { round: 1, correctAnswer: "AI" }, [Buffer.from("not an image")]), 400, "NOT_AN_IMAGE");
   });
