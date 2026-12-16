@@ -36,10 +36,12 @@ function problemFor(err: unknown): Problem {
 /** Make a player: a name, one of the 12 faces, and in you go. */
 export function JoinScreen({
   code,
+  gameName,
   playerCount,
   onJoined,
 }: {
   code: string;
+  gameName?: string;
   playerCount: number | null;
   onJoined: (res: JoinResponse) => void;
 }) {
@@ -72,7 +74,7 @@ export function JoinScreen({
   return (
     <Screen className="mx-auto flex w-full max-w-[30rem] flex-1 flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.75rem,env(safe-area-inset-top))]">
       <Rise className="flex items-center justify-between gap-3">
-        <Eyebrow dot>AI Imposter</Eyebrow>
+        <Eyebrow dot>{gameName || "AI Imposter"}</Eyebrow>
         <span className="font-pixel text-[0.8125rem] uppercase tracking-[0.08em] text-ink/60">Game {code}</span>
       </Rise>
 

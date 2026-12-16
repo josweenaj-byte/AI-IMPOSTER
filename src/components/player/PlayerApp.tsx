@@ -77,7 +77,7 @@ export function PlayerApp({
       body = <FinishedScreen code={code} name={state.name} />;
     } else {
       screenKey = "join";
-      body = <JoinScreen code={code} playerCount={state.player_count} onJoined={onJoined} />;
+      body = <JoinScreen code={code} gameName={state.name} playerCount={state.player_count} onJoined={onJoined} />;
     }
   } else if (!profile) {
     screenKey = "loading";

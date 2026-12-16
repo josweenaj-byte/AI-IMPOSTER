@@ -59,7 +59,7 @@ export function LobbyScene({
       {/* Left: title and the room */}
       <div className="flex min-h-0 min-w-0 flex-col">
         <div data-in="eyebrow" className="flex items-center gap-5">
-          <StageEyebrow>BeachHack&apos;27 · Live quiz</StageEyebrow>
+          <StageEyebrow>{state.name} · BeachHack&apos;27</StageEyebrow>
           {state.rehearsal && (
             <span className="inline-flex h-10 items-center rounded-full bg-pink px-5 text-[18px] font-medium text-ink">Rehearsal</span>
           )}
