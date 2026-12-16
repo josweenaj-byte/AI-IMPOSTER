@@ -353,7 +353,6 @@ function Thumbs({ q }: { q: AdminQuestionRow }) {
             <img
               src={adminImageUrl(img.id)}
               alt={binary ? (ai ? "AI image" : "Human image") : `Image ${i + 1}${ai ? ", AI" : ", real"}`}
-              loading="lazy"
               decoding="async"
               draggable={false}
               className="size-full bg-paper-dim object-cover"

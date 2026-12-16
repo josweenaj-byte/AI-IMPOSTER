@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Play, RotateCcw } from "lucide-react";
 import { PixelNumber } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { adminImageUrl } from "@/lib/client/api";
 import type { AdminGameRow, AdminQuestionRow, Round } from "@/lib/game/types";
 import { ROUNDS } from "@/lib/game/types";
 import { adminCard } from "./admin-ui";
@@ -202,8 +203,24 @@ function QuestionPicker({
           return (
             <li key={q.id} className="flex items-center gap-2 py-1.5">
               <span className="w-5 shrink-0 font-pixel text-[0.8125rem] text-ink/60">{i + 1}</span>
-              <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-light text-ink/80" title={q.prompt}>
-                {q.prompt}
+              {/* The question's pictures, so the host knows which one they're about to run. */}
+              <span className="flex min-w-0 flex-1 items-center gap-1" title={q.prompt}>
+                {q.images.map((img) => {
+                  const ai = q.type === "binary" ? q.correct_answer === "AI" : img.is_ai;
+                  return (
+                    // eslint-disable-next-line @next/next/no-img-element -- admin-only thumbnail behind the session cookie
+                    <img
+                      key={img.id}
+                      src={adminImageUrl(img.id)}
+                      alt={ai ? "AI picture" : "Real picture"}
+                      width={40}
+                      height={40}
+                      decoding="async"
+                      draggable={false}
+                      className={cn("size-10 shrink-0 rounded-md bg-paper-dim object-cover", ai && "ring-2 ring-pink")}
+                    />
+                  );
+                })}
               </span>
               {played && !isActive && <Check aria-label="Played" className="size-4 shrink-0 text-blue" strokeWidth={2.6} />}
               {isActive ? (
