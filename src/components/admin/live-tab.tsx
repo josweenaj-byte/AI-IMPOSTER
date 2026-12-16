@@ -5,6 +5,8 @@ import { DoorOpen, RotateCcw, Trophy, Users } from "lucide-react";
 import { adminAction, type AdminAction } from "@/lib/client/api";
 import { usesFinaleScore } from "@/lib/game/rules";
 import type { AdminQuestionRow, RankedRow, Round } from "@/lib/game/types";
+import { cn } from "@/lib/cn";
+import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Segmented, Toggle, ToolButton } from "./controls";
 import { asRound, plural } from "./format";
@@ -162,13 +164,13 @@ export function LiveTab() {
         />
 
         <section aria-labelledby="flow-title">
-          <h2 id="flow-title" className="text-[0.75rem] font-medium uppercase leading-none tracking-[0.14em] text-ink/70">
+          <h2 id="flow-title" className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.14em] text-ink">
             Finale and game
           </h2>
           <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-            <div className="flex flex-col gap-4 rounded-panel bg-paper-dim p-5">
+            <div className={cn(adminCard, "flex flex-col gap-4 p-5 sm:p-6")}>
               <div>
-                <p className="text-[1rem] font-normal tracking-[-0.01em]">Qualify the finalists</p>
+                <p className="text-[1.0625rem] font-semibold tracking-[-0.01em]">Qualify the finalists</p>
                 <p className="mt-1 text-[0.8125rem] font-light text-ink/60">
                   Takes the top players by score into round 4. Fine-tune with the stars on the leaderboard.
                 </p>
@@ -197,7 +199,7 @@ export function LiveTab() {
                 </ToolButton>
               </div>
             </div>
-            <div className="flex flex-col gap-2 rounded-panel p-5 ring-1 ring-inset ring-line">
+            <div className={cn(adminCard, "flex flex-col gap-2 p-5 sm:p-6")}>
               <ToolButton
                 tone="ink"
                 icon={<Trophy aria-hidden />}

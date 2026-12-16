@@ -20,9 +20,8 @@ const HOST_FACE = "reef";
 /**
  * The signed-in frame, as the BeachHack admins (H4C, site-v2): the brand's pink line along the
  * top, one bar on the page's own ground with the brand + Host tag and the Games pill on the left,
- * and the account pill (face, name, "Signed in", sign out) on the right. The games list sits on the
- * pale mist ground under white cards; a game's console keeps its white ground. A skip link jumps
- * to <main>.
+ * and the account pill (face, name, "Signed in", sign out) on the right. Every console page sits
+ * on the pale mist ground under white cards. A skip link jumps to <main>.
  */
 export function AdminShell({ username, children }: { username: string; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -44,7 +43,7 @@ export function AdminShell({ username, children }: { username: string; children:
   };
 
   return (
-    <div className={cn("flex min-h-svh flex-1 flex-col text-ink", onGames ? "bg-mist" : "bg-white")}>
+    <div className="flex min-h-svh flex-1 flex-col bg-mist text-ink">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
@@ -54,7 +53,7 @@ export function AdminShell({ username, children }: { username: string; children:
 
       <div aria-hidden className="fixed inset-x-0 top-0 z-50 h-1 bg-pink" />
 
-      <header className={cn("relative z-30", !onGames && "border-b border-line")}>
+      <header className="relative z-30">
         <div className={cn("flex h-[68px] items-center justify-between gap-3 pt-1 sm:h-20", CHROME)}>
           <div className="flex min-w-0 items-center gap-3 sm:gap-5">
             <Link href="/admin" className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl focus-visible:outline-offset-4">

@@ -291,7 +291,7 @@ export function CopyButton({
   );
 }
 
-/** A section title for panels: small caps label, optional count and actions on the right. */
+/** A section title, as the BeachHack admins name theirs: tiny wide caps in ink, the count in a pink pill, actions on the right. */
 export function SectionHead({
   title,
   count,
@@ -307,9 +307,13 @@ export function SectionHead({
 }) {
   return (
     <div className={cn("flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2", className)}>
-      <Tag className="flex items-center gap-2 text-[0.75rem] font-medium uppercase leading-none tracking-[0.14em] text-ink/70">
+      <Tag className="flex items-center gap-2.5 text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.14em] text-ink">
         {title}
-        {count !== undefined && <span className="font-pixel text-[0.8125rem] tracking-normal text-ink">{count}</span>}
+        {count !== undefined && (
+          <span className="inline-grid h-6 min-w-6 place-items-center rounded-full bg-pink px-2 font-pixel text-[0.8125rem] tracking-normal text-ink">
+            {count}
+          </span>
+        )}
       </Tag>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>

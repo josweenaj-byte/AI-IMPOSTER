@@ -52,7 +52,7 @@ export function NowPanel({
   const active = activeIndex >= 0 ? roundQs[activeIndex] : questions.find((q) => q.id === game.active_question_id);
 
   return (
-    <section aria-labelledby="now-title" className="relative overflow-hidden rounded-stage bg-ink p-6 text-white sm:p-8">
+    <section aria-labelledby="now-title" className="relative overflow-hidden rounded-[28px] bg-ink p-6 text-white shadow-[0_24px_48px_-28px_rgb(10_10_10/0.6)] sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-3">

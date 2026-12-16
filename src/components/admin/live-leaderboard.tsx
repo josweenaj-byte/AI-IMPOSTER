@@ -4,6 +4,7 @@ import { Star } from "lucide-react";
 import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { RankedRow } from "@/lib/game/types";
+import { adminCard } from "./admin-ui";
 import { fmt } from "./format";
 
 /**
@@ -29,9 +30,9 @@ export function LiveLeaderboard({
   const online = rows.filter((r) => isOnline(r.id)).length;
   const finalists = rows.filter((r) => r.qualified).length;
   return (
-    <section aria-labelledby="lb-title" className={cn("rounded-panel ring-1 ring-inset ring-line", className)}>
+    <section aria-labelledby="lb-title" className={cn(adminCard, "overflow-hidden", className)}>
       <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
-        <h2 id="lb-title" className="text-[0.75rem] font-medium uppercase leading-none tracking-[0.14em] text-ink/70">
+        <h2 id="lb-title" className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.14em] text-ink">
           Leaderboard
         </h2>
         <p className="flex items-center gap-3 text-[0.75rem] font-light text-ink/60">

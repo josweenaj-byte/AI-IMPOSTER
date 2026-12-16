@@ -7,6 +7,7 @@ import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { ApiError, createQuestion } from "@/lib/client/api";
 import { imageCountFor, questionTypeFor, ROUNDS, type Round } from "@/lib/game/types";
+import { adminCard } from "./admin-ui";
 import { Segmented, SectionHead } from "./controls";
 import { ACCEPT, fitToUpload, formatBytes, MAX_UPLOAD_LABEL, perImageTarget, prepareImage, PrepareError, type Prepared } from "./downscale";
 import { DEFAULT_PROMPTS, ROUND_META } from "./format";
@@ -205,8 +206,9 @@ export function QuestionUploader({
         place([...e.dataTransfer.files]);
       }}
       className={cn(
-        "flex flex-col gap-5 rounded-panel bg-paper-dim p-6 ring-2 ring-inset transition-[box-shadow] duration-150",
-        dragging ? "ring-blue" : "ring-transparent",
+        adminCard,
+        "flex flex-col gap-5 p-6 transition-[box-shadow] duration-150 sm:p-7",
+        dragging && "ring-2 ring-blue",
       )}
     >
       <SectionHead title={<span id="uploader-title">Add a question</span>} />

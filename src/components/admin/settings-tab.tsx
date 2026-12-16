@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { deleteGame, updateGame } from "@/lib/client/api";
 import { DEFAULT_SETTINGS } from "@/lib/game/rules";
 import { ROUNDS, type GameSettings, type PerRound } from "@/lib/game/types";
+import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
 import { SectionHead, Segmented, Toggle, ToolButton } from "./controls";
 import { ROUND_META } from "./format";
@@ -141,7 +142,7 @@ export function SettingsTab() {
           </ToolButton>
         </div>
 
-        <fieldset className="overflow-x-auto rounded-panel ring-1 ring-inset ring-line">
+        <fieldset className={cn(adminCard, "overflow-x-auto")}>
           <legend className="sr-only">Per round</legend>
           <table className="w-full min-w-[40rem] border-collapse text-left">
             <thead>
@@ -189,7 +190,7 @@ export function SettingsTab() {
         </fieldset>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <fieldset className="flex flex-col gap-5 rounded-panel p-6 ring-1 ring-inset ring-line">
+          <fieldset className={cn(adminCard, "flex flex-col gap-5 p-6 sm:p-6")}>
             <legend className="contents">
               <span className="text-[0.75rem] font-medium uppercase tracking-[0.14em] text-ink/70">Finale</span>
             </legend>
@@ -216,7 +217,7 @@ export function SettingsTab() {
             />
           </fieldset>
 
-          <fieldset className="flex flex-col gap-5 rounded-panel p-6 ring-1 ring-inset ring-line">
+          <fieldset className={cn(adminCard, "flex flex-col gap-5 p-6 sm:p-6")}>
             <legend className="contents">
               <span className="text-[0.75rem] font-medium uppercase tracking-[0.14em] text-ink/70">Flow</span>
             </legend>
@@ -345,9 +346,9 @@ function GameDetails() {
   const nameDirty = name.trim() !== game.name;
 
   return (
-    <aside className="flex flex-col gap-4 xl:pt-12">
+    <aside className="flex flex-col gap-4 xl:pt-[4.25rem]">
       <form
-        className="flex flex-col gap-5 rounded-panel bg-paper-dim p-6"
+        className={cn(adminCard, "flex flex-col gap-5 p-6")}
         noValidate
         onSubmit={async (e) => {
           e.preventDefault();
@@ -381,7 +382,7 @@ function GameDetails() {
         />
       </form>
 
-      <div className="flex flex-col gap-3 rounded-panel p-6 ring-1 ring-inset ring-line">
+      <div className={cn(adminCard, "flex flex-col gap-3 p-6")}>
         <SectionHead as="h2" title="Danger zone" />
         <p className="text-[0.8125rem] font-light leading-relaxed text-ink/65">
           Deleting removes the game with its questions, images, players and answers.

@@ -7,6 +7,7 @@ import { PixelNumber } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { AdminGameRow, AdminQuestionRow, Round } from "@/lib/game/types";
 import { ROUNDS } from "@/lib/game/types";
+import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ToolButton } from "./controls";
 import { ROUND_META } from "./format";
@@ -77,14 +78,15 @@ export function RoundCards({
             <li
               key={r}
               className={cn(
-                "flex flex-col rounded-panel p-5 ring-1 ring-inset transition-[box-shadow] duration-200",
-                isCurrent ? "ring-2 ring-blue" : "ring-line",
+                adminCard,
+                "flex flex-col p-5 transition-[box-shadow] duration-200 sm:p-6",
+                isCurrent && "ring-2 ring-blue",
               )}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-pixel text-[0.8125rem] uppercase leading-none tracking-[0.04em] text-ink/60">Round {r}</p>
-                  <p className="mt-2 text-[1.125rem] font-normal leading-tight tracking-[-0.02em]">{ROUND_META[r].name}</p>
+                  <p className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.14em] text-ink/60">Round {r}</p>
+                  <p className="mt-2.5 text-[1.1875rem] font-semibold leading-tight tracking-[-0.01em]">{ROUND_META[r].name}</p>
                   <p className="mt-1 text-[0.8125rem] font-light text-ink/60">{ROUND_META[r].detail}</p>
                 </div>
                 <p className="flex items-baseline gap-0.5 whitespace-nowrap" aria-label={`${completed} of ${total} played`}>
@@ -109,7 +111,7 @@ export function RoundCards({
                 {total === 0 ? (
                   <Link
                     href={`/admin/games/${gameId}/questions?round=${r}`}
-                    className="inline-flex h-11 w-fit items-center rounded-full px-4 text-[0.875rem] font-semibold text-blue ring-1 ring-inset ring-line transition-[box-shadow] hover:ring-blue/40"
+                    className="inline-flex h-11 w-fit items-center rounded-full bg-ink px-5 text-[0.875rem] font-semibold text-white transition-[background-color,transform] duration-150 ease-out hover:bg-[#2a2a2a] active:scale-[0.97] motion-reduce:active:scale-100"
                   >
                     Add questions
                   </Link>

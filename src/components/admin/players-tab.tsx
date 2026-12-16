@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { adminAction } from "@/lib/client/api";
 import { MAX_PLAYERS } from "@/lib/game/rules";
 import type { RankedRow } from "@/lib/game/types";
+import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
 import { SectionHead, Toggle } from "./controls";
 import { ago, avgSeconds, fmt, plural } from "./format";
@@ -36,7 +37,7 @@ export function PlayersTab() {
         </dl>
       </div>
 
-      <div className="mt-5 overflow-x-auto rounded-panel ring-1 ring-inset ring-line">
+      <div className={cn(adminCard, "mt-5 overflow-x-auto")}>
         {rows.length === 0 ? (
           <p className="px-6 py-16 text-center text-[1rem] font-light text-ink/60">
             Nobody has joined yet. Players join from the code or the /play link.

@@ -5,12 +5,13 @@ import { usePathname } from "next/navigation";
 import { createContext, use, useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ExternalLink } from "lucide-react";
 import { RealtimeRoot } from "@/components/live/RealtimeRoot";
-import { Chip, Heading } from "@/components/ui";
+import { Chip } from "@/components/ui";
 import { useGameLive, type UseGameLiveResult } from "@/hooks/useGameLive";
 import { cn } from "@/lib/cn";
 import { getAdminState, listQuestions } from "@/lib/client/api";
 import { normalizeSettings, PRESENCE_WINDOW_MS } from "@/lib/game/rules";
 import type { AdminGameRow, AdminQuestionRow, PresenceRow } from "@/lib/game/types";
+import { adminCard, adminLabel, adminPoster, adminPress } from "./admin-ui";
 import { CopyButton } from "./controls";
 import { PhaseChip } from "./phase-chip";
 import { useAdminLiveList } from "./use-admin-list";
@@ -108,7 +109,7 @@ function GameConsoleInner({ initialGame, children }: { initialGame: AdminGameRow
   return (
     <GameConsoleContext value={value}>
       <ConsoleHeader />
-      <div className="mt-6">{children}</div>
+      <div className="mt-6 lg:mt-8">{children}</div>
     </GameConsoleContext>
   );
 }
@@ -131,15 +132,18 @@ function ConsoleHeader() {
   };
 
   return (
-    <header>
+    <header className="pt-2">
       <Link
         href="/admin"
-        className="-ml-2 inline-flex h-8 items-center gap-1 rounded-full pl-1 pr-3 text-[0.8125rem] font-medium text-ink/60 transition-colors hover:bg-paper-dim hover:text-ink"
+        className={cn(
+          adminPress,
+          "inline-flex h-9 items-center gap-1 rounded-full border border-ink/[0.06] bg-white pl-2 pr-3.5 text-[0.8125rem] font-semibold text-ink shadow-[0_1px_2px_rgb(10_10_10/0.05)] hover:border-ink/25",
+        )}
       >
         <ChevronLeft aria-hidden className="size-4" strokeWidth={2.2} />
         All games
       </Link>
-      <div className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+      <div className="mt-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <PhaseChip phase={game.phase} round={game.current_round} />
@@ -150,34 +154,31 @@ function ConsoleHeader() {
               </Chip>
             )}
           </div>
-          <Heading as="h1" size="lg" className="mt-3 truncate">
-            {game.name}
-          </Heading>
+          <h1 className={cn(adminPoster, "mt-4 break-words text-[2.5rem] text-ink sm:text-[3.25rem]")}>{game.name}</h1>
         </div>
         <JoinLinks code={game.code} />
       </div>
 
-      <nav aria-label="Game sections" className="mt-6 border-b border-line">
-        <ul className="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
+      <nav aria-label="Game sections" className="mt-7">
+        <ul className="flex w-full max-w-full gap-0.5 overflow-x-auto rounded-full sm:w-fit sm:gap-1 border border-ink/[0.05] bg-white p-1 shadow-[0_1px_2px_rgb(10_10_10/0.04)] [scrollbar-width:none]">
           {TABS.map((t) => {
             const on = t.key === current;
             const count = counts[t.key];
             return (
-              <li key={t.key}>
+              <li key={t.key} className="flex-1 shrink-0 sm:flex-none">
                 <Link
                   href={base + t.href}
                   aria-current={on ? "page" : undefined}
                   className={cn(
-                    "relative inline-flex h-11 items-center gap-2 whitespace-nowrap px-3.5 text-[0.9375rem] font-medium transition-colors duration-150",
-                    "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:transition-[opacity,transform] after:duration-200 after:ease-out",
-                    on
-                      ? "text-ink after:bg-ink after:opacity-100"
-                      : "text-ink/60 after:scale-x-50 after:bg-ink after:opacity-0 hover:text-ink",
+                    adminLabel,
+                    adminPress,
+                    "flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 max-[400px]:px-2 max-[400px]:tracking-[0.08em] sm:gap-2 sm:px-5",
+                    on ? "bg-ink text-white" : "text-ink/60 hover:bg-paper-dim hover:text-ink",
                   )}
                 >
                   {t.label}
                   {count !== undefined && (
-                    <span className={cn("font-pixel text-[0.8125rem]", on ? "text-blue" : "text-ink/60")}>{count}</span>
+                    <span className={cn("font-pixel text-[0.8125rem] tracking-normal", on ? "text-pink" : "text-ink/45")}>{count}</span>
                   )}
                 </Link>
               </li>
@@ -189,30 +190,30 @@ function ConsoleHeader() {
   );
 }
 
-/** The join code and the two links hosts hand out: players (/play) and the projector (/screen). */
+/** The join code (an ink tile) and the two links hosts hand out: players (/play) and the projector (/screen). */
 function JoinLinks({ code }: { code: string }) {
   const links = [
     { label: "Players", path: `/play/${code}` },
     { label: "Projector", path: `/screen/${code}` },
   ];
   return (
-    <div className="flex flex-wrap items-stretch gap-2">
-      <div className="flex items-center gap-3 rounded-tile bg-ink py-2 pl-4 pr-2 text-white">
+    <div className="flex flex-wrap items-stretch gap-2.5 max-sm:w-full max-sm:flex-col">
+      <div className="flex items-center justify-between gap-3 rounded-[22px] bg-ink py-2.5 pl-5 pr-2.5 text-white shadow-[0_18px_36px_-24px_rgb(10_10_10/0.7)]">
         <div>
-          <p className="text-[0.625rem] font-medium uppercase leading-none tracking-[0.14em] text-white/60">Join code</p>
-          <p className="mt-1.5 font-pixel text-[1.5rem] leading-none tracking-[0.14em]">{code}</p>
+          <p className={cn(adminLabel, "text-white/70")}>Join code</p>
+          <p className="mt-2 font-pixel text-[1.625rem] leading-none tracking-[0.14em]">{code}</p>
         </div>
         <CopyButton value={code} label="Copy join code" className="bg-white/10 text-white ring-white/15 hover:ring-white/40" />
       </div>
       {links.map((l) => (
-        <div key={l.path} className="flex items-center gap-2 rounded-tile py-2 pl-4 pr-2 ring-1 ring-inset ring-line">
+        <div key={l.path} className={cn(adminCard, "flex items-center justify-between gap-2 rounded-[22px] py-2.5 pl-5 pr-2.5")}>
           <div className="min-w-0">
-            <p className="text-[0.625rem] font-medium uppercase leading-none tracking-[0.14em] text-ink/60">{l.label}</p>
+            <p className={cn(adminLabel, "text-ink/60")}>{l.label}</p>
             <a
               href={l.path}
               target="_blank"
               rel="noreferrer"
-              className="mt-1.5 inline-flex items-center gap-1 text-[0.875rem] font-medium leading-none text-ink underline-offset-4 hover:underline"
+              className="mt-2 inline-flex items-center gap-1 text-[0.875rem] font-semibold leading-none text-ink underline-offset-4 hover:underline"
             >
               {l.path}
               <ExternalLink aria-hidden className="size-3.5 text-ink/60" strokeWidth={2.2} />

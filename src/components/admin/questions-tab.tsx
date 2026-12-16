@@ -8,6 +8,7 @@ import { Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { adminImageUrl, copyQuestions, deleteQuestion, listGames, reorderQuestions, type GameSummary } from "@/lib/client/api";
 import { ROUNDS, type AdminQuestionRow, type Round } from "@/lib/game/types";
+import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
 import { SectionHead, ToolButton } from "./controls";
 import { asRound, plural, ROUND_META } from "./format";
@@ -87,10 +88,10 @@ export function QuestionsTab() {
           {ROUNDS.map((r) => {
             const list = byRound(r);
             return (
-              <section key={r} aria-labelledby={`bank-r${r}`} className="rounded-panel ring-1 ring-inset ring-line">
+              <section key={r} aria-labelledby={`bank-r${r}`} className={cn(adminCard, "overflow-hidden")}>
                 <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
                   <div className="flex items-baseline gap-3">
-                    <h3 id={`bank-r${r}`} className="font-pixel text-[0.875rem] uppercase leading-none tracking-[0.04em]">
+                    <h3 id={`bank-r${r}`} className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.14em]">
                       Round {r}
                     </h3>
                     <span className="text-[0.9375rem] font-normal">{ROUND_META[r].name}</span>
