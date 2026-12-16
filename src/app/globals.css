@@ -27,6 +27,8 @@
   /* The script word on white/paper: brand pink is 2.2:1 there; this is 3.3:1 (WCAG large text). */
   --color-pink-script: #ec4fb4;
   --color-paper-dim: #f5f6fa;
+  /* The host console's page ground (the H4C / site-v2 admin's #fafafc), under white cards. */
+  --color-mist: #fafafc;
 
   /* Fonts. The next/font variables are set on <html> in layout.tsx. */
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
