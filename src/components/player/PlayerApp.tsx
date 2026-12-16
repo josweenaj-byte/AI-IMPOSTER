@@ -7,7 +7,7 @@ import { useGameLive } from "@/hooks/useGameLive";
 import { usePhoneGameMode } from "@/hooks/usePhoneGameMode";
 import { usePlayerSession } from "@/hooks/usePlayerSession";
 import type { JoinResponse } from "@/lib/client/api";
-import type { LeaderboardRow, PublicStateRow, Slot } from "@/lib/game/types";
+import type { LeaderboardRow, PublicStateRow } from "@/lib/game/types";
 import { JoinScreen } from "./JoinScreen";
 import { LeaderboardScreen } from "./LeaderboardScreen";
 import { LobbyScreen } from "./LobbyScreen";

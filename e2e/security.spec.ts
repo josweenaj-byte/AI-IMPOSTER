@@ -263,13 +263,14 @@ test("round 4: a non-finalist's answer is refused, a finalist's is accepted", as
   });
   created.push(g.id);
   const players = [];
-  for (const n of ["P1", "P2", "P3", "P4", "P5"]) players.push(await joinApi(anon, g.code, n, "drift"));
-  await act(admin, g.id, { action: "qualify", count: 4 });
+  // Six players, five finalists (the finalist count is fixed at 5): one stays out.
+  for (const n of ["P1", "P2", "P3", "P4", "P5", "P6"]) players.push(await joinApi(anon, g.code, n, "drift"));
+  await act(admin, g.id, { action: "qualify", count: 5 });
   const board = (await gameState(anon, g.code)).leaderboard;
   const outId = board.find((p) => !p.qualified)!.id;
   const out = players.find((p) => p.player.id === outId)!;
   const inn = players.find((p) => p.player.id !== outId)!;
-  expect(board.filter((p) => p.qualified)).toHaveLength(4);
+  expect(board.filter((p) => p.qualified)).toHaveLength(5);
 
   const [q] = await listQuestions(admin, g.id);
   await act(admin, g.id, { action: "start_question", questionId: q.id });

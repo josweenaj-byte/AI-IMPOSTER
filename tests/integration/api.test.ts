@@ -256,7 +256,7 @@ describe("game over HTTP", () => {
 
     const imgOk = await imgRoute.GET(req(`/api/games/${code}/img/${qid}/B`), p({ code, questionId: qid, slot: "B" }));
     expect(imgOk.status).toBe(200);
-    expect(imgOk.headers.get("cache-control")).toBe("private, max-age=60");
+    expect(imgOk.headers.get("cache-control")).toBe("private, max-age=60, no-transform");
     expect(imgOk.headers.get("content-type")).toBe("image/webp");
     const otherQ = qs.questions.find((q: { round: number }) => q.round === 1).id;
     expect((await imgRoute.GET(req(`/api/games/${code}/img/${otherQ}/A`), p({ code, questionId: otherQ, slot: "A" }))).status).toBe(404);
@@ -300,7 +300,8 @@ describe("game over HTTP", () => {
     expect(after.public.reveal.correctSlot).toBe(right);
     expect(after.public.reveal.explanation).toBe("Look at the hands.");
     expect(after.me.answer_is_correct).toBe(false);
-    expect(after.me.answer_points).toBe(0);
+    // Round 3 (200 points, 4 pictures, 1 AI): one real picture wrongly flagged costs 200 / 3.
+    expect(after.me.answer_points).toBe(-67);
     // Still servable during REVEAL, gone after returning to the lobby.
     expect((await imgRoute.GET(req(`/api/games/${code}/img/${qid}/A`), p({ code, questionId: qid, slot: "A" }))).status).toBe(200);
     await signIn();

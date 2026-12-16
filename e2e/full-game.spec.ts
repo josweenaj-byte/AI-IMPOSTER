@@ -226,7 +226,8 @@ test("round 1: the question reaches every phone and the stage; right, wrong and 
   const b = await board();
   expect(b.Ana.score).toBe(POINTS["1"]);
   expect(b.Dee.score).toBe(POINTS["1"]);
-  expect([b.Ben.score, b.Eli.score, b.Cai.score]).toEqual([0, 0, 0]);
+  // A wrong answer costs what a right one earns; not answering costs nothing.
+  expect([b.Ben.score, b.Eli.score, b.Cai.score]).toEqual([-POINTS["1"], -POINTS["1"], 0]);
   expect((await gameState(anon, code)).public.reveal!.voteCounts).toEqual({ [right]: 2, [wrong]: 2 });
 });
 
@@ -239,21 +240,25 @@ test("the leaderboard shows the round 1 points on the stage and the phones", asy
   await expect(top.getByRole("listitem").filter({ hasText: "Ana" })).toContainText(String(POINTS["1"]), WAIT);
   await expect(top.getByRole("listitem").filter({ hasText: "Cai" })).toContainText("0", WAIT);
   await expect(phones.Ana.page.getByRole("banner").getByLabel(`${POINTS["1"]} points`)).toBeVisible(WAIT);
-  await expect(phones.Ben.page.getByRole("banner").getByLabel("0 points")).toBeVisible(WAIT);
+  await expect(phones.Ben.page.getByRole("banner").getByLabel(`${-POINTS["1"]} points`)).toBeVisible(WAIT);
 });
 
-test("round 2 (pick the AI): letters on phones, two pictures on stage, the right slot wins", async () => {
+test("round 2 (mark the AI pictures): toggles and Submit on phones, two pictures on stage, the right set wins", async () => {
   await runFirstQuestion(2);
   await expect(stage.locator("[data-stage-canvas] canvas")).toHaveCount(2, WAIT);
   for (const name of ["Ana", "Ben", "Cai"] as const) {
-    await expect(phones[name].page.getByRole("button", { name: "A is the AI" })).toBeVisible(WAIT);
-    await expect(phones[name].page.getByRole("button", { name: "B is the AI" })).toBeVisible();
+    await expect(phones[name].page.getByRole("button", { name: "Picture A is AI" })).toBeVisible(WAIT);
+    await expect(phones[name].page.getByRole("button", { name: "Picture B is AI" })).toBeVisible();
   }
   const right = await correctSlot();
   const wrong = right === "A" ? "B" : "A";
-  await phones.Ana.page.getByRole("button", { name: `${right} is the AI` }).click();
-  await phones.Ben.page.getByRole("button", { name: `${right} is the AI` }).click();
-  await phones.Cai.page.getByRole("button", { name: `${wrong} is the AI` }).click();
+  // Players mark any number of pictures, then submit; the phone never says how many are AI.
+  for (const [name, slot] of [["Ana", right], ["Ben", right], ["Cai", wrong]] as const) {
+    const mark = phones[name].page.getByRole("button", { name: `Picture ${slot} is AI` });
+    await mark.click();
+    await expect(mark).toHaveAttribute("aria-pressed", "true");
+    await phones[name].page.getByRole("button", { name: /^Submit 1 as AI/ }).click();
+  }
   for (const name of ["Ana", "Ben", "Cai"] as const) await expect(lockedIn(phones[name].page)).toBeVisible(WAIT);
   await ok(await answerApi(anon, code, apiPlayers.Eli.token, right));
   await ok(await answerApi(anon, code, apiPlayers.Fay.token, right));
@@ -267,11 +272,11 @@ test("round 2 (pick the AI): letters on phones, two pictures on stage, the right
 
   const b = await board();
   expect(b.Ana.score).toBe(POINTS["1"] + POINTS["2"]);
-  expect(b.Ben.score).toBe(POINTS["2"]);
-  expect(b.Eli.score).toBe(POINTS["2"]);
+  expect(b.Ben.score).toBe(POINTS["2"] - POINTS["1"]);
+  expect(b.Eli.score).toBe(POINTS["2"] - POINTS["1"]);
   expect(b.Dee.score).toBe(POINTS["1"]);
   expect(b.Fay.score).toBe(POINTS["2"]);
-  expect(b.Cai.score).toBe(0);
+  expect(b.Cai.score).toBe(-POINTS["2"]);
 });
 
 test("qualify the top 5: finalists celebrate, Cai watches from the stands", async () => {
@@ -333,11 +338,11 @@ test("finale: finalists answer with a speed bonus, the non-finalist spectates an
 
   const b = await board();
   expect(b.Ana).toMatchObject({ score: POINTS["1"] + POINTS["2"] + anaPts, finale_score: anaPts });
-  expect(b.Ben).toMatchObject({ score: POINTS["2"] + benPts, finale_score: benPts });
-  expect(b.Dee).toMatchObject({ score: POINTS["1"], finale_score: 0 });
-  expect(b.Eli).toMatchObject({ score: POINTS["2"], finale_score: 0 });
+  expect(b.Ben).toMatchObject({ score: POINTS["2"] - POINTS["1"] + benPts, finale_score: benPts });
+  expect(b.Dee).toMatchObject({ score: POINTS["1"] - POINTS["4"], finale_score: -POINTS["4"] });
+  expect(b.Eli).toMatchObject({ score: POINTS["2"] - POINTS["1"], finale_score: 0 });
   expect(b.Fay).toMatchObject({ score: POINTS["2"], finale_score: 0 });
-  expect(b.Cai).toMatchObject({ score: 0, finale_score: 0 });
+  expect(b.Cai).toMatchObject({ score: -POINTS["2"], finale_score: 0 });
 });
 
 test("podium: Ana 1st and Ben 2nd on the stage and on every phone", async () => {
@@ -391,7 +396,7 @@ test("podium with a hand-picked finalist: the stage and the phones agree on 1st 
     [bravo, true],
     [charlie, false],
   ]);
-  await ok(await api.post(`/api/admin/games/${g.id}/actions`, { data: { action: "qualify", count: 4 } }));
+  await ok(await api.post(`/api/admin/games/${g.id}/actions`, { data: { action: "qualify", count: 5 } }));
   // The host takes Alpha out of the finale by hand.
   await ok(await api.post(`/api/admin/games/${g.id}/actions`, { data: { action: "toggle_finalist", playerId: alpha.player.id } }));
   await runAndAnswer(4, [

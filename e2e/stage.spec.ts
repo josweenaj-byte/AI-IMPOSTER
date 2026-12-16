@@ -133,7 +133,7 @@ test("reveal highlights the correct slot and shows the votes", async ({ page }) 
   await expect(tile).toHaveAttribute("data-correct", "true");
   await expect(page.locator("[data-correct]")).toHaveCount(1);
   await expect(page.getByText(/was the\s*imposter\s*image/)).toBeVisible();
-  await expect(page.getByRole("list", { name: "How the room voted" }).getByRole("listitem")).toHaveCount(4);
+  await expect(page.getByRole("list", { name: "How many players flagged each picture as AI" }).getByRole("listitem")).toHaveCount(4);
   expect(errors).toEqual([]);
 });
 
@@ -142,5 +142,5 @@ test("reduced motion still renders every part of the lobby", async ({ page }) =>
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`/screen/${code}`);
   await expect(page.getByLabel(`Game code ${code}`)).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Spot the/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Find the imposter image/i })).toBeVisible();
 });

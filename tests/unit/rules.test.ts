@@ -250,7 +250,11 @@ describe("several AI images: picks and fair scoring", () => {
         for (let mask = 0; mask < 1 << n; mask++) {
           let caught = 0;
           let flagged = 0;
-          for (let i = 0; i < n; i++) if (mask & (1 << i)) (i < ai ? caught++ : flagged++);
+          for (let i = 0; i < n; i++) {
+            if (!(mask & (1 << i))) continue;
+            if (i < ai) caught++;
+            else flagged++;
+          }
           total += pickShare({ n, ai, caught, flagged });
         }
         expect(total / (1 << n), `n=${n} ai=${ai}`).toBeCloseTo(0, 10);
