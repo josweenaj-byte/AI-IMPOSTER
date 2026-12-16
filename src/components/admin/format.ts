@@ -4,8 +4,8 @@ import type { Phase, QuestionType, Round } from "@/lib/game/types";
 
 export const ROUND_META: Record<Round, { name: string; detail: string }> = {
   1: { name: "AI or human", detail: "One image: AI or human" },
-  2: { name: "Two-up", detail: "Pick the AI out of 2" },
-  3: { name: "Four-up", detail: "Pick the AI out of 4" },
+  2: { name: "Two-up", detail: "Spot the AI among 2" },
+  3: { name: "Four-up", detail: "Spot the AI among 4" },
   4: { name: "Finale", detail: "Finalists only, speed bonus" },
 };
 
@@ -21,7 +21,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
 /** Same defaults the engine applies when the prompt is left empty. */
 export const DEFAULT_PROMPTS: Record<QuestionType, string> = {
   binary: "AI-generated or made by a human?",
-  pick_ai: "One of these is the AI imposter. Which one?",
+  pick_ai: "Tap every imposter image (made by AI), then submit. There may be more than one, or none.",
 };
 
 export const SLOT_LABEL: Record<string, string> = { AI: "AI", HUMAN: "Human", A: "A", B: "B", C: "C", D: "D" };

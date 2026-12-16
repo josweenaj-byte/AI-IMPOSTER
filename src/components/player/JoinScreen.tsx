@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { AVATAR_IDS, Avatar, Button, Eyebrow, Field, Heading, Panel } from "@/components/ui";
+import { AVATAR_IDS, Avatar, Button, Eyebrow, Field, Heading } from "@/components/ui";
+import { SurfGround, surfCard, surfStage } from "@/components/ui/surf-ground";
 import { ApiError, joinGame, type JoinResponse } from "@/lib/client/api";
 import { NAME_MAX } from "@/lib/game/rules";
 import { cn } from "@/lib/cn";
@@ -33,7 +35,11 @@ function problemFor(err: unknown): Problem {
   return { where: "form", message: message[err.code] ?? err.message };
 }
 
-/** Make a player: a name, one of the 12 faces, and in you go. */
+/**
+ * Make a player: the second step of the front door, so it wears the same blue ground and white card.
+ * The chosen face and the name as typed sit in the middle as the player you're making (it's how the
+ * big screen will show you), then the name, the twelve faces, and one black button.
+ */
 export function JoinScreen({
   code,
   gameName,
@@ -53,6 +59,7 @@ export function JoinScreen({
   const [problem, setProblem] = useState<Problem | null>(null);
 
   const trimmed = name.trim();
+  const inSoFar = playerCount ? `${playerCount} ${playerCount === 1 ? "player" : "players"} in so far` : "Be the first one in";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -72,118 +79,143 @@ export function JoinScreen({
   }
 
   return (
-    <Screen className="mx-auto flex w-full max-w-[30rem] flex-1 flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.75rem,env(safe-area-inset-top))]">
-      <Rise className="flex items-center justify-between gap-3">
-        <Eyebrow dot>{gameName || "AI Imposter"}</Eyebrow>
-        <span className="font-pixel text-[0.8125rem] uppercase tracking-[0.08em] text-ink/60">Game {code}</span>
-      </Rise>
+    <SurfGround>
+      <div className={surfStage}>
+        <Screen aria-labelledby="make-title" className={cn(surfCard, "max-w-[440px]")}>
+          <Rise className="flex items-center justify-between gap-3">
+            <Eyebrow dot className="min-w-0">
+              <span className="truncate">{gameName || "Design Heist"}</span>
+            </Eyebrow>
+            <span className="shrink-0 rounded-full bg-paper-dim px-2.5 py-1 font-pixel text-[0.75rem] uppercase leading-none tracking-[0.06em] text-ink/70">
+              {code}
+            </span>
+          </Rise>
 
-      <Rise i={1}>
-        <Heading as="h1" size="lg" script="player" className="mt-6">
-          Make your player
-        </Heading>
-      </Rise>
+          <Rise i={1} className="mt-5">
+            <Heading as="h1" id="make-title" size="lg" script="player" align="center" className="text-[clamp(2rem,9vw,2.5rem)] leading-[1.02]">
+              Make your player
+            </Heading>
+          </Rise>
 
-      <form onSubmit={submit} noValidate className="mt-6 flex flex-1 flex-col gap-6">
-        {/* The card people see beside their name on the big screen. */}
-        <Rise i={2}>
-          <Panel tone="blue" padding="none" className="flex items-center gap-4 p-4">
+          {/* The player as the big screen will show it: the face and the name as typed, in one row. */}
+          <Rise i={2} className="mt-5 flex items-center gap-4 rounded-tile bg-paper-dim p-3 pr-4">
             <motion.span
               key={avatar}
-              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.82, rotate: -6 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0 }}
               transition={reduce ? { duration: 0.15 } : SPRING_TOUCH}
-              className="shrink-0"
+              className="block shrink-0 rounded-full bg-white p-1"
             >
-              <Avatar id={avatar} size={64} className="ring-2 ring-white" />
+              <Avatar id={avatar} size={56} />
             </motion.span>
-            <span className="flex min-w-0 flex-col gap-1">
-              <span className="truncate text-[1.5rem] font-light leading-tight tracking-[-0.03em]">
-                {trimmed || <span className="text-white/85">Your name</span>}
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span
+                aria-live="polite"
+                className={cn(
+                  "truncate text-[1.375rem] font-light leading-tight tracking-[-0.03em]",
+                  trimmed ? "text-ink" : "text-ink/60",
+                )}
+              >
+                {trimmed || "Your name"}
               </span>
-              <span className="text-[0.875rem] font-light text-white/90">
-                {playerCount ? `${playerCount} ${playerCount === 1 ? "player" : "players"} in so far` : "Be the first one in"}
-              </span>
+              <span className="truncate text-[0.8125rem] font-light text-ink/65">{inSoFar}</span>
             </span>
-          </Panel>
-        </Rise>
+          </Rise>
 
-        <Rise i={3}>
-          <Field
-            label="Your name"
-            name="name"
-            autoComplete="nickname"
-            autoCapitalize="words"
-            enterKeyHint="go"
-            spellCheck={false}
-            maxLength={NAME_MAX}
-            placeholder="What should the screen call you?"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (problem?.where === "name") setProblem(null);
-            }}
-            error={problem?.where === "name" ? problem.message : undefined}
-            trailing={
-              <span aria-hidden className="pr-2 font-pixel text-[0.75rem] tabular-nums text-ink/60">
-                {NAME_MAX - name.length}
-              </span>
-            }
-          />
-        </Rise>
+          <form onSubmit={submit} noValidate className="mt-5 flex flex-col gap-5">
+            <Rise i={3}>
+              <Field
+                label="Your name"
+                name="name"
+                autoComplete="nickname"
+                autoCapitalize="words"
+                enterKeyHint="go"
+                spellCheck={false}
+                maxLength={NAME_MAX}
+                placeholder="A nickname is fine"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (problem?.where === "name") setProblem(null);
+                }}
+                error={problem?.where === "name" ? problem.message : undefined}
+                trailing={
+                  <span aria-hidden className="pr-2 font-pixel text-[0.75rem] tabular-nums text-ink/60">
+                    {NAME_MAX - name.length}
+                  </span>
+                }
+              />
+            </Rise>
 
-        <Rise i={4}>
-          <fieldset>
-            <legend className="text-[0.9375rem] font-medium leading-tight">Pick a face</legend>
-            <div role="radiogroup" aria-label="Pick a face" className="mt-3 grid grid-cols-6 gap-2.5">
-              {AVATAR_IDS.map((id) => {
-                const on = id === avatar;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    aria-label={id}
-                    onClick={() => setAvatar(id)}
-                    className={cn(
-                      "relative grid aspect-square touch-manipulation place-items-center rounded-full",
-                      "transition-transform duration-150 ease-out active:scale-[0.94] motion-reduce:active:scale-100",
-                    )}
-                  >
-                    <Avatar id={id} size={48} className="size-full" />
-                    {on && (
-                      <motion.span
-                        layoutId={reduce ? undefined : "avatar-ring"}
-                        transition={SPRING_TOUCH}
-                        aria-hidden
-                        className="absolute -inset-[3px] rounded-full ring-[2.5px] ring-ink"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        </Rise>
+            <Rise i={4}>
+              <fieldset>
+                <legend className="text-[0.9375rem] font-medium leading-tight">Pick a face</legend>
+                <div role="radiogroup" aria-label="Pick a face" className="mt-3 grid grid-cols-4 gap-x-3 gap-y-3 min-[360px]:grid-cols-6 min-[360px]:gap-x-2 min-[360px]:gap-y-2.5">
+                  {AVATAR_IDS.map((id) => {
+                    const on = id === avatar;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        aria-label={id}
+                        onClick={() => setAvatar(id)}
+                        className={cn(
+                          "relative grid aspect-square touch-manipulation place-items-center rounded-full",
+                          "transition-[transform,opacity] duration-150 ease-out active:scale-[0.92] motion-reduce:active:scale-100",
+                          !on && "opacity-80 hover:opacity-100",
+                        )}
+                      >
+                        <Avatar id={id} size={48} className="size-full" />
+                        {on && (
+                          <motion.span
+                            layoutId={reduce ? undefined : "avatar-ring"}
+                            transition={SPRING_TOUCH}
+                            aria-hidden
+                            className="absolute -inset-[3px] rounded-full ring-[2.5px] ring-ink"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </Rise>
 
-        <div className="mt-auto flex flex-col gap-3 pt-2">
-          {problem?.where === "form" && (
-            <motion.p
-              role="alert"
-              initial={{ opacity: 0, y: reduce ? 0 : 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: EASE_HOUSE }}
-              className="rounded-tile bg-pink-50 px-4 py-3 text-[0.9375rem] font-medium leading-snug text-pink-deep"
+            {/* Stays at the foot of the screen while the card is taller than the phone (small phones,
+                or the keyboard up), so joining is always one tap away. */}
+            <Rise
+              i={5}
+              className="sticky bottom-0 z-10 -mx-5 flex flex-col gap-3 bg-white px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:-mx-9 sm:px-9"
             >
-              {problem.message}
-            </motion.p>
-          )}
-          <Button type="submit" size="lg" block loading={busy}>
-            {busy ? "Joining" : "Join the game"}
-          </Button>
-        </div>
-      </form>
-    </Screen>
+              {problem?.where === "form" && (
+                <motion.p
+                  role="alert"
+                  initial={{ opacity: 0, y: reduce ? 0 : 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, ease: EASE_HOUSE }}
+                  className="rounded-tile bg-pink-50 px-4 py-3 text-[0.9375rem] font-medium leading-snug text-pink-deep"
+                >
+                  {problem.message}
+                </motion.p>
+              )}
+              <Button type="submit" tone="ink" size="lg" block loading={busy}>
+                {busy ? "Joining" : "Join the game"}
+              </Button>
+            </Rise>
+          </form>
+
+          <Rise i={6} className="mt-3 flex justify-center border-t border-line pt-2">
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-[0.875rem] font-light text-ink/65 underline-offset-4 hover:text-ink hover:underline"
+            >
+              Wrong game? Enter another code
+            </Link>
+          </Rise>
+        </Screen>
+      </div>
+    </SurfGround>
   );
 }

@@ -4,7 +4,19 @@ import { gameFromCode, requirePlayer, type CodeParams } from "@/lib/api/guards";
 import { submitAnswer } from "@/lib/game/engine";
 import { handle, json, parseJson } from "@/lib/http";
 
-const body = z.object({ choice: z.enum(["A", "B", "C", "D", "AI", "HUMAN"]) });
+import { canonicalPicks } from "@/lib/game/rules";
+
+/**
+ * "AI" or "HUMAN" for a single image; for several images, the set of slots tapped as AI in any
+ * order ("CA", or "" for none of them), stored sorted ("AC").
+ */
+const body = z.object({
+  choice: z
+    .string()
+    .max(5)
+    .refine((c) => c === "AI" || c === "HUMAN" || canonicalPicks(c) !== null, "Not a valid answer.")
+    .transform((c) => (c === "AI" || c === "HUMAN" ? c : canonicalPicks(c)!)),
+});
 
 /** First answer locks. Response time is measured by the database clock, not the phone. */
 export const POST = handle(async (req: Request, ctx: CodeParams) => {

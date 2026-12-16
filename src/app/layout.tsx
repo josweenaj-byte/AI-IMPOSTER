@@ -20,11 +20,11 @@ const greatVibes = localFont({
 
 export const metadata: Metadata = {
   title: {
-    default: "AI Imposter — BeachHack'27",
-    template: "%s · AI Imposter",
+    default: "Design Heist — Find the imposter image",
+    template: "%s · Design Heist",
   },
-  description: "Spot the AI image. The live quiz of BeachHack'27.",
-  applicationName: "AI Imposter",
+  description: "Find the imposter image, the one picture made by AI. The live quiz of Design Heist.",
+  applicationName: "Design Heist",
   // Game pages are private rooms, not content to index.
   robots: { index: false, follow: false },
 };

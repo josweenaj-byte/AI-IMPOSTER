@@ -67,7 +67,7 @@ const HEADING: Record<HeadingSize, string> = {
 };
 
 /**
- * A light Geist heading. Pass `script="imposter"` with `children="Spot the imposter"` and that
+ * A light Geist heading. Pass `script="imposter"` with `children="Find the imposter image"` and that
  * word is set in pink script. If `children` isn't a plain string (or the word isn't in it), the
  * children render untouched, so you can also place a <ScriptWord> yourself.
  * Great Vibes reads best on a lowercase word ("imposter", "fake", "here"); its capitals are very

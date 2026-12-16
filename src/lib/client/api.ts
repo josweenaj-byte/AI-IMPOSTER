@@ -5,7 +5,7 @@
  * Players (token = value from joinGame, kept by usePlayerSession):
  *   joinGame(code, {name, avatar, token?})  -> {token, gameId, rejoined, player:{id,name,avatar}}
  *       codes: GAME_NOT_FOUND 404, NAME_REQUIRED/AVATAR_REQUIRED 400, NAME_IN_USE 409 (that name was
- *       active < 30 s ago), NAME_TAKEN 409 (name exists; only its token can rejoin), GAME_FULL 409,
+ *       active < 30 s ago), NAME_TAKEN 409 (name exists; only its token can rejoin),
  *       GAME_FINISHED 409, TOO_MANY_JOINS 429
  *   submitAnswer(code, token, choice)       -> {choice, responseMs, duplicate}
  *       choice: "A"|"B"|"C"|"D" (pick rounds) or "AI"|"HUMAN" (binary rounds). First answer locks
@@ -29,8 +29,9 @@
  *       expect {phase, questionId}: 409 STALE_STATE when the game no longer matches (re-read, retry).
  *       qualify: 409 FINALE_PLAYED once a finale question has been revealed (reset to re-qualify).
  *   listQuestions(id) -> AdminQuestionRow[]
- *   createQuestion(id, {round, prompt?, explanation?, correctAnswer?, aiIndex?, images: Blob[]})
- *       rounds 1/4: one image + correctAnswer "AI"|"HUMAN"; round 2: two images, round 3: four, + aiIndex
+ *   createQuestion(id, {round, prompt?, explanation?, correctAnswer?, aiIndexes?, aiIndex?, images: Blob[]})
+ *       rounds 1/4: one image + correctAnswer "AI"|"HUMAN"; round 2: two images, round 3: four, + aiIndexes
+ *       (any number of AI images, none included; aiIndex is the older single-AI form)
  *   reorderQuestions(id, round, orderedIds)   deleteQuestion(id, questionId)
  *   copyQuestions(id, fromGameId) -> {copied}
  *   getAdminState(id) -> {public, leaderboard, votes, game, presence}
@@ -39,13 +40,13 @@
 import type {
   AdminGameRow,
   AdminQuestionRow,
+  FINALIST_COUNT,
   GameSettings,
   LeaderboardRow,
   MeRow,
   Phase,
   PresenceRow,
   PublicStateRow,
-  Slot,
   VoteRow,
 } from "../game/types";
 
@@ -125,8 +126,9 @@ export function joinGame(code: string, input: { name?: string; avatar?: string; 
   });
 }
 
-export async function submitAnswer(code: string, token: string, choice: Slot): Promise<{ choice: Slot; responseMs: number; duplicate: boolean }> {
-  const res = await apiFetch<{ answer: { choice: Slot; responseMs: number; duplicate: boolean } }>(
+/** `choice`: "AI" | "HUMAN", or for several pictures the slots marked AI ("AC", "" for none). */
+export async function submitAnswer(code: string, token: string, choice: string): Promise<{ choice: string; responseMs: number; duplicate: boolean }> {
+  const res = await apiFetch<{ answer: { choice: string; responseMs: number; duplicate: boolean } }>(
     `/api/games/${encodeURIComponent(code)}/answer`,
     { method: "POST", body: { choice }, token },
   );
@@ -201,7 +203,7 @@ export type AdminAction =
   | { action: "reveal" }
   | { action: "skip" }
   | { action: "show_leaderboard" }
-  | { action: "qualify"; count?: 4 | 5 }
+  | { action: "qualify"; count?: typeof FINALIST_COUNT }
   | { action: "toggle_finalist"; playerId: string }
   | { action: "podium" }
   | { action: "lobby" }
@@ -268,7 +270,9 @@ export type NewQuestion = {
   explanation?: string;
   /** Rounds 1 and 4. */
   correctAnswer?: "AI" | "HUMAN";
-  /** Rounds 2 and 3: index into `images` of the AI image. */
+  /** Rounds 2 and 3: indexes into `images` of every AI image; empty means none is AI. */
+  aiIndexes?: number[];
+  /** Rounds 2 and 3, older form: index of the one AI image. Ignored when `aiIndexes` is given. */
   aiIndex?: number;
   /** Already downscaled in the browser (≤1600 px, WebP) to stay under Vercel's 4.5 MB body limit. */
   images: Blob[];
@@ -280,7 +284,8 @@ export async function createQuestion(id: string, q: NewQuestion): Promise<{ id: 
   if (q.prompt) form.set("prompt", q.prompt);
   if (q.explanation) form.set("explanation", q.explanation);
   if (q.correctAnswer) form.set("correctAnswer", q.correctAnswer);
-  if (q.aiIndex !== undefined) form.set("aiIndex", String(q.aiIndex));
+  if (q.aiIndexes) form.set("aiIndexes", q.aiIndexes.length ? q.aiIndexes.join(",") : "none");
+  else if (q.aiIndex !== undefined) form.set("aiIndex", String(q.aiIndex));
   q.images.forEach((img, i) => form.append("images", img, `image-${i}.webp`));
   return (await apiFetch<{ question: { id: string } }>(`/api/admin/games/${id}/questions`, { method: "POST", body: form })).question;
 }

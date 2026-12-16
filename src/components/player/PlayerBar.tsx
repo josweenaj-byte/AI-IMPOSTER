@@ -45,7 +45,7 @@ export function PlayerBar({
 }) {
   return (
     <header className="sticky top-0 z-30 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-[2px]">
-      <div className="mx-auto flex h-16 w-full max-w-[30rem] items-center gap-3 px-5">
+      <div className="mx-auto flex h-16 w-full max-w-[30rem] items-center gap-3 px-5 [@media(max-height:640px)]:h-14 [@media(max-height:640px)]:px-4">
         <Avatar id={avatar} size={36} />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[0.9375rem] font-medium leading-tight tracking-[-0.01em]">{name}</span>

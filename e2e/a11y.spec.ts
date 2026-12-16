@@ -113,7 +113,7 @@ test("phone join screen /play/CODE", async ({ browser }) => {
   await expect(page.getByLabel("Your name")).toBeVisible(WAIT);
   await audit(page, "play join");
   await page.goto("/play/ZZZZ98");
-  await expect(page.getByRole("heading", { name: /No game with that code/i })).toBeVisible(WAIT);
+  await expect(page.getByText(/No game with code ZZZZ98/)).toBeVisible(WAIT);
   await audit(page, "play unknown code");
   await page.context().close();
 });
@@ -134,11 +134,11 @@ test("host sign-in /admin/login", async ({ browser }) => {
   await page.context().close();
 });
 
-test("games list /admin", async () => {
+test("/admin opens the game's console", async () => {
   const page = await adminCtx.newPage();
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { name: /Your games/ })).toBeVisible(WAIT);
-  await audit(page, "admin games list");
+  await expect(page.getByRole("navigation", { name: "Game sections" })).toBeVisible(WAIT);
+  await audit(page, "admin home");
   await page.close();
 });
 

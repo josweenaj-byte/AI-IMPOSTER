@@ -28,7 +28,7 @@ export function PodiumScreen({
   return (
     <Screen className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 pt-1">
-        <Eyebrow dot>AI Imposter · Final</Eyebrow>
+        <Eyebrow dot>Design Heist · Final</Eyebrow>
         <Heading as="h1" size="lg" script="winners">
           And the winners
         </Heading>
@@ -46,7 +46,7 @@ export function PodiumScreen({
             <p className="text-[1.25rem] font-light tracking-[-0.02em]">
               {onPodium
                 ? myPlace === 0
-                  ? "You won AI Imposter."
+                  ? "You won Design Heist."
                   : "Second place. So close."
                 : `${ordinal(meRow.rank)} of ${board.length}. Thanks for playing.`}
             </p>
@@ -59,7 +59,7 @@ export function PodiumScreen({
       )}
 
       <Rise i={4} className="pt-2">
-        <Button href="/" tone="quiet" block>
+        <Button href="/" block>
           Back to the start
         </Button>
       </Rise>

@@ -4,7 +4,7 @@ import { AdminShell } from "@/components/admin/admin-shell";
 import { getAdmin } from "@/lib/auth/admin";
 
 export const metadata: Metadata = {
-  title: { default: "Host console", template: "%s · Host · AI Imposter" },
+  title: { default: "Host console", template: "%s · Host · Design Heist" },
   robots: { index: false, follow: false, nocache: true },
 };
 

@@ -17,7 +17,9 @@ import { cn } from "@/lib/cn";
  *    [data-screen-guard]);
  *  - blur the content and show "Paused — come back to the game" whenever the page is hidden, the
  *    window loses focus, or a screenshot-ish key reaches us (PrintScreen, Cmd/Ctrl+Shift+3/4/5/S,
- *    or Cmd+Shift held, since macOS swallows the digit). The blur is applied instantly; it clears
+ *    or Cmd+Shift held, since macOS swallows the digit), or three fingers land on the screen (the
+ *    screenshot gesture on many Android phones: Xiaomi, OnePlus, Oppo, Vivo, Realme, and Samsung's
+ *    palm swipe begins as a multi-finger touch). The blur is applied instantly; it clears
  *    600 ms after focus returns (or, for a key, on the next tap/click once a short minimum has
  *    passed), so a screenshot taken during the switch catches the blur;
  *  - hide the subtree when printing (globals.css @media print);
@@ -94,9 +96,15 @@ export function ScreenGuard({
     };
     // After a key-triggered pause the window may never lose focus, so the next deliberate
     // tap or click brings the game back.
-    const onInteract = () => {
+    const onInteract = (e: Event) => {
+      // Three or more fingers: likely a screenshot gesture, so blur first and hold it a moment.
+      if (typeof TouchEvent !== "undefined" && e instanceof TouchEvent && e.touches.length >= 3) {
+        pause(KEY_MIN_PAUSE_MS);
+        return;
+      }
       scheduleResume(false);
     };
+    const onPageHide = () => pause();
     const onBeforePrint = () => pause();
 
     const opts = { capture: true } as const;
@@ -110,6 +118,7 @@ export function ScreenGuard({
     window.addEventListener("pointerdown", onInteract, opts);
     window.addEventListener("touchstart", onInteract, opts);
     window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("pagehide", onPageHide);
 
     return () => {
       blocked.forEach((t) => document.removeEventListener(t, block, opts));
@@ -121,6 +130,7 @@ export function ScreenGuard({
       window.removeEventListener("pointerdown", onInteract, opts);
       window.removeEventListener("touchstart", onInteract, opts);
       window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("pagehide", onPageHide);
       window.clearTimeout(resumeTimer.current);
     };
   }, [enabled, pause, scheduleResume]);

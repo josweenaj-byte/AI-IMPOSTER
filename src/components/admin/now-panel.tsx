@@ -4,6 +4,7 @@ import { Check, Eye, FastForward, ListOrdered, Square } from "lucide-react";
 import { Countdown, Eyebrow, PixelNumber } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { adminImageUrl, imageSlots, questionImageUrl } from "@/lib/client/api";
+import { isAiSlot, picksOf } from "@/lib/game/rules";
 import type { AdminGameRow, AdminQuestionRow, RankedRow, Slot, VoteRow } from "@/lib/game/types";
 import { Kbd, ToolButton } from "./controls";
 import { asRound, plural, ROUND_META, SLOT_LABEL } from "./format";
@@ -195,25 +196,48 @@ function PhaseLine({ game, leaderboard, prompt }: { game: AdminGameRow; leaderbo
   );
 }
 
-/** Live vote bars. The correct option is pink and tagged; only the host ever sees that before reveal. */
+/**
+ * Live vote bars. The correct options are pink and tagged; only the host ever sees that before reveal.
+ * Binary: the AI / HUMAN split. Pick: an answer is a set of slots ("AC", or "" for none), so each bar
+ * is how many players flagged that picture, as a share of everyone who answered; several (or none)
+ * of the pictures can be AI.
+ */
 function VoteSplit({ game, votes }: { game: AdminGameRow; votes: VoteRow[] }) {
-  const counts = new Map<string, number>(votes.map((v) => [v.choice, v.votes]));
-  if (game.phase === "REVEAL" && game.reveal) for (const [k, v] of Object.entries(game.reveal.voteCounts)) counts.set(k, v);
+  const pick = game.active_type === "pick_ai";
+  const counts = new Map<string, number>();
+  let answers = 0;
+  for (const v of votes) {
+    answers += v.votes;
+    for (const k of pick ? picksOf(v.choice) : [v.choice]) counts.set(k, (counts.get(k) ?? 0) + v.votes);
+  }
+  if (game.phase === "REVEAL" && game.reveal) {
+    counts.clear();
+    for (const [k, v] of Object.entries(game.reveal.voteCounts)) counts.set(k, v);
+    if (!pick) answers = [...counts.values()].reduce((a, b) => a + b, 0);
+    else if (game.reveal.answers !== undefined) answers = game.reveal.answers;
+  }
   const options: Slot[] = game.active_options.map((o) => o.slot);
   const correct = game.reveal?.correctSlot ?? game.active_correct_slot;
-  const totalVotes = [...counts.values()].reduce((a, b) => a + b, 0);
+  const aiSlots = pick ? picksOf(correct) : [];
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-white/55">Votes</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-white/55">
+          {pick ? "Flagged as AI" : "Votes"}
+          {pick && correct !== null && (
+            <span className="ml-2 normal-case tracking-normal text-white/80">
+              · AI: <span className="font-pixel text-pink">{aiSlots.length ? aiSlots.join(", ") : "None"}</span>
+            </span>
+          )}
+        </p>
         {game.phase === "QUESTION" && <p className="text-[0.75rem] font-light text-white/45">Correct answer visible to you only</p>}
       </div>
       <ul className="mt-3 flex flex-col gap-2.5">
         {options.map((slot) => {
           const n = counts.get(slot) ?? 0;
-          const pct = totalVotes ? n / totalVotes : 0;
-          const isCorrect = slot === correct;
+          const pct = answers ? Math.min(1, n / answers) : 0;
+          const isCorrect = pick ? isAiSlot(correct, slot) : slot === correct;
           return (
             <li key={slot} className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-3">
               <span className="flex items-center gap-2">
@@ -268,7 +292,7 @@ function ActiveThumbs({ game, question }: { game: AdminGameRow; question: AdminQ
         {pick
           ? slots.map((slot) => {
               const src = questionImageUrl(game.code, game, slot);
-              const ai = slot === game.active_correct_slot;
+              const ai = isAiSlot(game.active_correct_slot, slot);
               return (
                 <span key={slot} className="relative">
                   {src && (

@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { Avatar } from "@/components/ui/avatar";
 import { PixelNumber } from "@/components/ui/pixel-number";
 import { cn } from "@/lib/cn";
-import { MAX_PLAYERS } from "@/lib/game/rules";
 import type { PublicStateRow, RankedRow } from "@/lib/game/types";
 import { EXPO, StageEyebrow, gsap, useGSAP } from "./stage-kit";
 
@@ -59,7 +58,7 @@ export function LobbyScene({
       {/* Left: title and the room */}
       <div className="flex min-h-0 min-w-0 flex-col">
         <div data-in="eyebrow" className="flex items-center gap-5">
-          <StageEyebrow>{state.name} · BeachHack&apos;27</StageEyebrow>
+          <StageEyebrow>{state.name} · Design Heist</StageEyebrow>
           {state.rehearsal && (
             <span className="inline-flex h-10 items-center rounded-full bg-pink px-5 text-[18px] font-medium text-ink">Rehearsal</span>
           )}
@@ -68,22 +67,23 @@ export function LobbyScene({
         <h1 className="mt-10 font-light text-ink" style={{ fontSize: 156, lineHeight: 0.9, letterSpacing: "-0.055em" }}>
           <span className="block overflow-hidden pb-[0.06em]">
             <span data-in="line" className="block">
-              Spot the
+              Find the
             </span>
           </span>
           <span className="block overflow-hidden pb-[0.12em]">
             <span data-in="line" className="block">
               <span className="inline-block pr-[0.06em] font-script text-[1.15em] font-normal leading-[0.9] tracking-normal text-pink-script">
                 imposter
-              </span>
+              </span>{" "}
+              image
             </span>
           </span>
         </h1>
 
-        {/* A full room needs the space for its faces more than the strapline. */}
-        {count <= 20 && (
+        {/* Past two rows of names the room needs the space for its faces more than the strapline. */}
+        {count <= 8 && (
           <p data-in="lead" className="mt-5 max-w-[34ch] text-[29px] font-light leading-[1.3] tracking-[-0.015em] text-ink/70">
-            One picture in every round was made by AI. Find it before the clock runs out.
+            Each round hides an imposter image: a picture made by AI among real ones. Find it before the clock runs out.
           </p>
         )}
 
@@ -94,7 +94,7 @@ export function LobbyScene({
               <p className="text-[30px] font-light leading-tight tracking-[-0.02em] text-ink">
                 {count === 1 ? "player is in" : "players are in"}
               </p>
-              <p className="text-[18px] font-medium uppercase tracking-[0.14em] text-ink/60">Room for {MAX_PLAYERS}</p>
+              <p className="text-[18px] font-medium uppercase tracking-[0.14em] text-ink/60">Everyone&apos;s welcome</p>
             </div>
           </div>
           <PlayerWall players={joined} reduce={reduce} />
@@ -133,10 +133,23 @@ export function LobbyScene({
   );
 }
 
-/** Joined players as avatar + name pills, newest last; each one springs in as they join. */
-/** Up to 15 players get roomy pills; a fuller room switches to compact ones so all 30 fit. */
+/** Name pills while the room is this small; a bigger room shows faces only. */
+const NAMES_MAX = 20;
+/** Faces that fit the wall (5 rows of 16 on the 1920 stage); past that, one pill counts the rest. */
+const WALL_MAX = 75;
+
+/**
+ * Joined players, newest last; each one springs in as they join. Up to 15 players get roomy name
+ * pills, up to NAMES_MAX compact ones, and a bigger room faces only (names stay for screen
+ * readers). There is no player cap, so past WALL_MAX the wall keeps the newest arrivals and a
+ * "+N more" pill stands for everyone else.
+ */
 function PlayerWall({ players, reduce }: { players: RankedRow[]; reduce: boolean }) {
   const compact = players.length > 15;
+  const faces = players.length > NAMES_MAX;
+  // Exactly WALL_MAX all fit; one more and the oldest give way to the count pill.
+  const hidden = players.length > WALL_MAX ? players.length - (WALL_MAX - 1) : 0;
+  const shown = hidden > 0 ? players.slice(hidden) : players;
   if (players.length === 0) {
     return (
       <p className="mt-8 flex items-center gap-4 text-[28px] font-light text-ink/60">
@@ -151,7 +164,16 @@ function PlayerWall({ players, reduce }: { players: RankedRow[]; reduce: boolean
   return (
     <ul aria-label="Players in the game" className={cn("mt-6 flex min-h-0 flex-wrap content-start overflow-hidden", compact ? "gap-2" : "gap-3")}>
       <AnimatePresence initial={false}>
-        {players.map((p) => (
+        {hidden > 0 && (
+          <motion.li
+            key="more"
+            layout={!reduce}
+            className="flex h-[52px] items-center rounded-full bg-ink px-5 text-[21px] font-medium tracking-[-0.015em] text-white"
+          >
+            +{hidden} more
+          </motion.li>
+        )}
+        {shown.map((p) => (
           <motion.li
             key={p.id}
             layout={!reduce}
@@ -161,11 +183,16 @@ function PlayerWall({ players, reduce }: { players: RankedRow[]; reduce: boolean
             transition={reduce ? { duration: 0.25 } : { type: "spring", stiffness: 320, damping: 24 }}
             className={cn(
               "flex items-center rounded-full bg-paper-dim",
-              compact ? "h-[52px] gap-2.5 py-[5px] pl-[5px] pr-5" : "h-[64px] gap-3 py-[7px] pl-[7px] pr-6",
+              faces ? "size-[52px] justify-center" : compact ? "h-[52px] gap-2.5 py-[5px] pl-[5px] pr-5" : "h-[64px] gap-3 py-[7px] pl-[7px] pr-6",
             )}
           >
             <Avatar id={p.avatar} size={compact ? 42 : 50} />
-            <span className={cn("max-w-[14ch] truncate font-normal tracking-[-0.015em] text-ink", compact ? "text-[21px]" : "text-[25px]")}>
+            <span
+              className={cn(
+                faces ? "sr-only" : "max-w-[14ch] truncate font-normal tracking-[-0.015em] text-ink",
+                !faces && (compact ? "text-[21px]" : "text-[25px]"),
+              )}
+            >
               {p.name}
             </span>
           </motion.li>

@@ -81,7 +81,7 @@ export function PodiumScene({ rows, reduce }: { rows: RankedRow[]; reduce: boole
     <div ref={root} className="absolute inset-0 flex flex-col items-center text-white">
       <div className="mt-[64px] flex flex-col items-center">
         <div data-in="meta">
-          <StageEyebrow tone="ink">AI Imposter · BeachHack&apos;27</StageEyebrow>
+          <StageEyebrow tone="ink">Design Heist</StageEyebrow>
         </div>
         <h1 className="mt-8 text-center font-light" style={{ fontSize: 150, lineHeight: 0.92, letterSpacing: "-0.055em" }}>
           <span className="block overflow-hidden pb-[0.14em]">

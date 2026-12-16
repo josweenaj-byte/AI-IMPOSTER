@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Imposter · Coordinator guide</title>
+<style>
+@font-face { font-family: "Geist"; src: url(fonts/Geist-Variable.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Pixel"; src: url(fonts/GeistPixel-Square.woff2) format("woff2"); }
+@font-face { font-family: "Script"; src: url(fonts/GreatVibes-400.woff2) format("woff2"); }
+
+:root {
+  --ink: #0a0a0a; --ink-soft: #4b5168; --line: #e3e5ee;
+  --blue: #1a4ff1; --blue-deep: #0431b8; --blue-50: #ebf0ff;
+  --pink: #fb87d0; --pink-deep: #c2308f; --pink-50: #fdedf8; --pink-soft: #fcabde; --pink-script: #ec4fb4;
+  --mist: #fafafc; --paper: #f5f6fa;
+}
+@page { size: 400px 800px; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #d9dbe4; }
+body { font-family: "Geist", system-ui, sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+.page {
+  width: 400px; height: 800px; overflow: hidden; position: relative;
+  background: #fff; padding: 22px 24px 30px; display: flex; flex-direction: column;
+  page-break-after: always; break-after: page;
+}
+@media screen { .page { margin: 24px auto; border-radius: 28px; } }
+
+/* Top bar */
+.bar { display: flex; align-items: center; gap: 8px; height: 26px; }
+.bar img { width: 22px; height: 22px; border-radius: 6px; }
+.bar .name { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.bar .num { margin-left: auto; font-family: "Pixel"; font-size: 13px; color: var(--ink-soft); }
+.bar .num b { color: var(--ink); font-weight: 400; }
+
+/* Section chip + title */
+.chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 22px;
+  border-radius: 999px; padding: 6px 11px 6px 9px; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: currentColor; }
+.chip.before { background: var(--blue-50); color: var(--blue); }
+.chip.during { background: var(--ink); color: #fff; }
+.chip.during::before { background: var(--pink); }
+.chip.help { background: var(--pink-50); color: var(--pink-deep); }
+
+h1 { margin-top: 12px; font-size: 36px; line-height: .95; font-weight: 800; letter-spacing: -.035em; text-transform: uppercase; }
+h1 .s { font-family: "Script"; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--pink-script); font-size: 44px; line-height: .6; padding-left: 2px; }
+.lead { margin-top: 10px; font-size: 15px; line-height: 1.45; color: var(--ink-soft); max-width: 33ch; }
+
+/* Figures */
+.fig { margin-top: 16px; border-radius: 20px; overflow: hidden; background: var(--mist); border: 1px solid rgba(10,10,10,.06); }
+.fig img { display: block; width: 100%; }
+.fig.flat { border: 0; background: none; }
+.fig.ink { background: var(--ink); border: 0; }
+.cap { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+.cap::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--pink); }
+.row { display: flex; gap: 10px; }
+.row > * { flex: 1; min-width: 0; }
+.phone { border-radius: 18px; overflow: hidden; border: 1px solid rgba(10,10,10,.08); background: #fff; }
+.phone img { display: block; width: 100%; }
+
+/* Steps */
+.steps { list-style: none; margin-top: 16px; display: grid; gap: 10px; }
+.steps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-size: 14.5px; line-height: 1.4; }
+.steps li > span:first-child { width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff; font-family: "Pixel"; font-size: 13px; display: grid; place-items: center; }
+.steps.ink li > span:first-child { background: var(--ink); }
+.steps.pink li > span:first-child { background: var(--pink); color: var(--ink); }
+.steps b { font-weight: 650; }
+.k { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: var(--ink); color: #fff; font-family: "Pixel"; font-size: 12px; vertical-align: 1px; }
+.btn { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.btn.ink { background: var(--ink); }
+.btn.out { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.btn.red { background: #fff; color: var(--pink-deep); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Notes */
+.note { margin-top: auto; border-radius: 18px; padding: 13px 15px; font-size: 13.5px; line-height: 1.4; display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.note .t { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; padding-top: 3px; }
+.note.tip { background: var(--pink-50); }
+.note.tip .t { color: var(--pink-deep); }
+.note.warn { background: var(--ink); color: #fff; }
+.note.warn .t { color: var(--pink); }
+.note.blue { background: var(--blue); color: #fff; }
+.note.blue .t { color: var(--pink-soft); }
+.push { margin-top: auto; }
+
+/* Progress strip at the foot */
+.prog { position: absolute; left: 24px; right: 24px; bottom: 14px; height: 3px; border-radius: 3px; background: var(--paper); }
+.prog i { display: block; height: 100%; border-radius: 3px; background: var(--blue); }
+
+/* Cover */
+.cover { background: var(--blue); color: #fff; padding: 0; }
+.cover .surf { position: absolute; left: -40px; right: -40px; bottom: -6px; width: calc(100% + 80px); }
+.cover .card { margin: 60px 22px 0; background: #fff; color: var(--ink); border-radius: 28px; padding: 26px 22px 24px; position: relative; z-index: 1; }
+.cover .eyebrow { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.cover .eyebrow i { width: 6px; height: 6px; background: var(--pink); border-radius: 2px; }
+.cover .eyebrow em { font-style: normal; background: var(--ink); color: #fff; border-radius: 999px; padding: 3px 7px; letter-spacing: .12em; }
+.cover h1 { font-size: 46px; text-transform: none; font-weight: 400; letter-spacing: -.04em; line-height: 1; margin-top: 18px; }
+.cover h1 .s { font-size: 58px; }
+.cover .sub { margin-top: 14px; font-size: 15px; line-height: 1.45; color: var(--ink-soft); }
+.cover .meta { margin-top: 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cover .meta div { background: var(--mist); border-radius: 16px; padding: 10px 11px; border: 1px solid rgba(10,10,10,.04); }
+.cover .meta small { display: block; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+.cover .meta b { display: block; margin-top: 6px; font-family: "Pixel"; font-weight: 400; font-size: 22px; }
+.cover .mark { position: absolute; top: 22px; left: 22px; display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.cover .mark img { width: 24px; height: 24px; border-radius: 7px; }
+
+.toc { position: relative; z-index: 1; margin: 18px 22px 0; display: grid; gap: 8px; }
+.toc div { display: grid; grid-template-columns: 30px 70px 1fr; align-items: center; gap: 8px; padding: 11px 14px; border-radius: 16px; background: rgba(255,255,255,.12); }
+.toc span { font-family: "Pixel"; font-size: 14px; color: var(--pink-soft); }
+.toc b { font-size: 15px; font-weight: 650; }
+.toc em { font-style: normal; font-size: 12.5px; line-height: 1.3; color: rgba(255,255,255,.88); }
+
+/* Rounds grid */
+.rounds { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.round { border-radius: 18px; overflow: hidden; background: var(--mist); border: 1px solid rgba(10,10,10,.06); }
+.round img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; object-position: left top; }
+.round div { padding: 9px 11px 11px; }
+.round small { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--blue); }
+.round.fin small { color: var(--pink-deep); }
+.round p { margin-top: 3px; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.round span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-soft); }
+.round span.pts { display: inline; margin: 0; font-family: "Pixel"; color: var(--ink); }
+
+/* Legend (tabs) */
+.legend { margin-top: 14px; display: grid; gap: 0; border-top: 1px solid var(--line); }
+.legend div { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.35; }
+.legend b { font-weight: 650; }
+
+/* Fix list */
+.fixes { margin-top: 16px; display: grid; gap: 8px; }
+.fix { background: var(--mist); border: 1px solid rgba(10,10,10,.05); border-radius: 16px; padding: 11px 13px; }
+.fix p:first-child { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+.fix p:last-child { margin-top: 4px; font-size: 14px; line-height: 1.35; }
+
+/* Help phones */
+.helpers { margin-top: 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.helpers .phone img { aspect-ratio: 1082/1400; object-fit: cover; object-position: center 45%; }
+.helpers figcaption { margin-top: 7px; font-size: 12.5px; line-height: 1.35; color: var(--ink-soft); }
+.helpers figcaption b { display: block; color: var(--ink); font-size: 13.5px; margin-bottom: 1px; }
+
+/* Cheat sheet */
+.flow { margin-top: 18px; display: grid; gap: 6px; }
+.flow div { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; background: var(--mist); border-radius: 14px; padding: 9px 12px; font-size: 14px; border: 1px solid rgba(10,10,10,.04); }
+.flow div > span:first-child { font-family: "Pixel"; color: var(--blue); font-size: 14px; }
+.flow div.hl { background: var(--ink); color: #fff; }
+.flow div.hl > span:first-child { color: var(--pink); }
+.flow div.pk { background: var(--pink); }
+.flow div.pk > span:first-child { color: var(--ink); }
+.keys { margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.keys div { border-radius: 16px; background: var(--blue); color: #fff; padding: 12px; }
+.keys div b { font-family: "Pixel"; font-weight: 400; font-size: 28px; line-height: 1; display: block; }
+.keys div span { display: block; margin-top: 6px; font-size: 12px; font-weight: 600; }
+.keys div:nth-child(2) { background: var(--ink); }
+.keys div:nth-child(3) { background: var(--pink); color: var(--ink); }
+</style>
+</head>
+<body>
+
+<!-- 1 · COVER -->
+<section class="page cover">
+  <div class="mark"><img src="img/bh8-mark.webp" alt=""> Design Heist</div>
+  <div class="card">
+    <p class="eyebrow"><i></i> AI Imposter <em>Coordinators</em></p>
+    <h1>Run the<br><span class="s">imposter</span></h1>
+    <p class="sub">Everything you need to run the live quiz, one step per page. Takes 5 minutes to read.</p>
+    <div class="meta">
+      <div><small>Rounds</small><b>4</b></div>
+      <div><small>Players</small><b>30</b></div>
+      <div><small>You need</small><b>2</b><small style="margin-top:3px;letter-spacing:.04em;text-transform:none;font-weight:500;font-size:12px">screens</small></div>
+    </div>
+  </div>
+  <div class="toc">
+    <div><span>01</span><b>Before</b><em>Sign in, check pictures, projector up</em></div>
+    <div><span>02</span><b>During</b><em>Let them in, run 4 rounds, crown winners</em></div>
+    <div><span>03</span><b>Help</b><em>Fixes for players and hiccups</em></div>
+  </div>
+  <img class="surf" src="img/surf.svg" alt="">
+</section>
+
+<!-- 2 · HOW IT WORKS -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>02</b>/17</span></div>
+  <span class="chip before">The big picture</span>
+  <h1>Three screens, <span class="s">one game</span></h1>
+  <p class="lead">Players answer on phones. The projector shows pictures and scores. You drive it all from the console.</p>
+  <div class="fig"><img src="img/s02-lobby-players.jpg" alt=""></div>
+  <p class="cap">The projector · everyone sees this</p>
+  <div class="row" style="margin-top:12px">
+    <div><div class="phone" style="height:236px"><img src="img/m-console.jpg" alt=""></div><p class="cap">Your console</p></div>
+    <div><div class="phone" style="height:236px"><img src="img/p-07-lobby.jpg" alt=""></div><p class="cap">Their phones</p></div>
+  </div>
+  <div class="prog"><i style="width:11.7%"></i></div>
+</section>
+
+<!-- 3 · ROUNDS -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>03</b>/17</span></div>
+  <span class="chip before">The big picture</span>
+  <h1>Four rounds, <span class="s">one imposter</span></h1>
+  <p class="lead">Every question hides one AI-made picture. Spot it before the clock runs out.</p>
+  <div class="rounds">
+    <div class="round"><img src="img/s03-question-r1.jpg" alt=""><div><small>Round 1</small><p>AI or human</p><span>1 picture · <span class="pts">100</span> pts</span></div></div>
+    <div class="round"><img src="img/s05-question-r2.jpg" alt=""><div><small>Round 2</small><p>Two-up</p><span>Pick the AI of 2 · <span class="pts">150</span></span></div></div>
+    <div class="round"><img src="img/s06-question-r3.jpg" alt=""><div><small>Round 3</small><p>Four-up</p><span>Pick the AI of 4 · <span class="pts">200</span></span></div></div>
+    <div class="round fin"><img src="img/s09-question-r4.jpg" alt=""><div><small>Round 4 · Finale</small><p>Top 5 only</p><span>Faster = more · <span class="pts">250+</span></span></div></div>
+  </div>
+  <div class="note blue"><span class="t">Flow</span><span>Leaderboard after every round. After round 3 the top 5 go to the finale.</span></div>
+  <div class="prog"><i style="width:17.6%"></i></div>
+</section>
+
+<!-- 4 · SIGN IN -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>04</b>/17</span></div>
+  <span class="chip before">Before · Step 1</span>
+  <h1>Sign <span class="s">in</span></h1>
+  <div class="fig flat" style="background:var(--blue);padding:16px 34px;border-radius:22px"><img src="img/c-login.png" alt="" style="border-radius:18px"></div>
+  <ol class="steps">
+    <li><span>1</span><span>Open the game site and add <b>/admin</b> to the address.</span></li>
+    <li><span>2</span><span>Type the <b>username</b>, then the <b>5-digit PIN</b>. It signs in by itself.</span></li>
+  </ol>
+  <div class="note tip"><span class="t">Tip</span><span>A laptop is best. The console also works on a phone in a pinch.</span></div>
+  <div class="prog"><i style="width:23.5%"></i></div>
+</section>
+
+<!-- 5 · QUESTIONS -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>05</b>/17</span></div>
+  <span class="chip before">Before · Step 2</span>
+  <h1>Check the <span class="s">pictures</span></h1>
+  <p class="lead">Open the <b>Questions</b> tab. Every picture carries a tag: <b>AI</b> or <b>Human</b>.</p>
+  <div class="fig"><img src="img/c-bank-r1.jpg" alt="" style="height:262px;object-fit:cover;object-position:top"></div>
+  <ol class="steps">
+    <li><span>1</span><span>Each round has its questions. Make sure none is missing.</span></li>
+    <li><span>2</span><span>To add one: pick the <b>round</b>, drop the image, mark <b>AI-made</b> or <b>Made by a human</b>, press <span class="btn">Add</span>.</span></li>
+  </ol>
+  <div class="note warn"><span class="t">Check</span><span>A wrong tag means wrong scores. Double-check before the event.</span></div>
+  <div class="prog"><i style="width:29.4%"></i></div>
+</section>
+
+<!-- 6 · SETTINGS -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>06</b>/17</span></div>
+  <span class="chip before">Before · Step 3</span>
+  <h1>Go <span class="s">live</span></h1>
+  <p class="lead">In <b>Settings</b>, switch <b>Rehearsal off</b> before the real game. Leave the rest as it is.</p>
+  <div class="fig" style="padding:14px 40px;background:var(--pink-50);border:0"><img src="img/c-thisgame.jpg" alt="" style="border-radius:16px"></div>
+  <p class="cap">Rehearsal on = practice run</p>
+  <div class="fig"><img src="img/c-settings.jpg" alt="" style="height:206px;object-fit:cover;object-position:top"></div>
+  <p class="cap">Timers + points · defaults are tested</p>
+  <div class="prog"><i style="width:35.3%"></i></div>
+</section>
+
+<!-- 7 · PROJECTOR -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>07</b>/17</span></div>
+  <span class="chip before">Before · Step 4</span>
+  <h1>Put up the <span class="s">projector</span></h1>
+  <div class="row" style="margin-top:16px;align-items:center;gap:14px">
+    <div class="fig ink" style="margin-top:0;flex:0 0 172px"><img src="img/c-join-panel.jpg" alt=""></div>
+    <ol class="steps" style="margin-top:0">
+      <li><span>1</span><span>Copy the <b>Projector</b> link from the black card.</span></li>
+      <li><span>2</span><span>Open it on the projector laptop. Go <b>full screen</b>.</span></li>
+    </ol>
+  </div>
+  <div class="fig"><img src="img/s01-lobby-empty.jpg" alt=""></div>
+  <p class="cap">The room sees the QR and the join code</p>
+  <div class="note tip"><span class="t">Tip</span><span>Set the projector laptop to <b>never sleep</b>. Open it 15 minutes early.</span></div>
+  <div class="prog"><i style="width:41.2%"></i></div>
+</section>
+
+<!-- 8 · LET THEM IN -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>08</b>/17</span></div>
+  <span class="chip during">During · Step 5</span>
+  <h1>Let them <span class="s">in</span></h1>
+  <div class="row" style="margin-top:16px">
+    <div><div class="phone" style="height:300px"><img src="img/p-01-home.jpg" alt=""></div><p class="cap">Scan or type code</p></div>
+    <div><div class="phone" style="height:300px"><img src="img/p-06-make-your-player-typed.jpg" alt=""></div><p class="cap">Name + face</p></div>
+  </div>
+  <ol class="steps ink">
+    <li><span>1</span><span>Players <b>scan the QR</b> or type the <b>6-letter code</b>.</span></li>
+    <li><span>2</span><span>They pick a name and face. They pop up on the big screen.</span></li>
+  </ol>
+  <div class="note tip"><span class="t">Tip</span><span>Start when the <b>Players</b> count on your console stops climbing.</span></div>
+  <div class="prog"><i style="width:47.1%"></i></div>
+</section>
+
+<!-- 9 · CONTROL ROOM -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>09</b>/17</span></div>
+  <span class="chip during">During</span>
+  <h1>Your control <span class="s">room</span></h1>
+  <p class="lead">The pill at the bottom of the console switches tabs.</p>
+  <div class="fig flat" style="margin-top:16px"><img src="img/c-dock.png" alt="" style="width:70%;margin:0 auto"></div>
+  <div class="legend">
+    <div><b>Live</b><span>Run the game. You'll live here.</span></div>
+    <div><b>Questions</b><span>The pictures, by round.</span></div>
+    <div><b>Players</b><span>Who's in, who's online. Kick a player.</span></div>
+    <div><b>Settings</b><span>Timers, points, rehearsal.</span></div>
+  </div>
+  <div class="fig ink" style="margin-top:14px"><img src="img/c-now-lobby.jpg" alt=""></div>
+  <p class="cap">Black panel = on the projector now</p>
+  <div class="note tip"><span class="t">Tip</span><span>The little badges count the questions and players.</span></div>
+  <div class="prog"><i style="width:52.9%"></i></div>
+</section>
+
+<!-- 10 · START A ROUND -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>10</b>/17</span></div>
+  <span class="chip during">During · Step 6</span>
+  <h1>Start a <span class="s">round</span></h1>
+  <div class="fig" style="padding:10px 40px;background:var(--paper);border:0"><img src="img/c-round1.jpg" alt="" style="border-radius:18px"></div>
+  <p class="cap">One card per round</p>
+  <ol class="steps ink">
+    <li><span>A</span><span><span class="btn">Start round</span> plays the whole round <b>on its own</b>: timer, reveal, next, leaderboard.</span></li>
+    <li><span>B</span><span><b>Pick a question</b> runs one at a time. You press Reveal and Next.</span></li>
+  </ol>
+  <div class="note tip"><span class="t">Tip</span><span>Want control back? Press <b>Stop</b> next to “Auto-run on”.</span></div>
+  <div class="prog"><i style="width:58.8%"></i></div>
+</section>
+
+<!-- 11 · QUESTION RUNNING -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>11</b>/17</span></div>
+  <span class="chip during">During</span>
+  <h1>While it <span class="s">runs</span></h1>
+  <div class="fig ink"><img src="img/c-now-question.jpg" alt=""></div>
+  <ol class="steps ink">
+    <li><span>1</span><span>Watch <b>Answered 7/8</b>. The ring is the timer.</span></li>
+    <li><span>2</span><span>Time's up? It reveals by itself.</span></li>
+    <li><span>3</span><span><span class="k">R</span> Reveal · <span class="k">N</span> Next / skip · <span class="k">L</span> Leaderboard</span></li>
+  </ol>
+  <div class="note warn"><span class="t">Never</span><span>show the console on the projector. The ✓ gives the answer away.</span></div>
+  <div class="prog"><i style="width:64.7%"></i></div>
+</section>
+
+<!-- 12 · REVEAL & LEADERBOARD -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>12</b>/17</span></div>
+  <span class="chip during">During</span>
+  <h1>Reveal, then <span class="s">standings</span></h1>
+  <div class="fig"><img src="img/s04-reveal-r1.jpg" alt=""></div>
+  <p class="cap"><span class="k" style="margin-right:2px">R</span> The answer and how the room voted</p>
+  <div class="fig" style="margin-top:12px"><img src="img/s07-leaderboard.jpg" alt=""></div>
+  <p class="cap"><span class="k" style="margin-right:2px">L</span> After each round: who's ahead</p>
+  <div class="note tip"><span class="t">Tip</span><span>Read the room. Pause on the reveal for the “oohs”.</span></div>
+  <div class="prog"><i style="width:70.6%"></i></div>
+</section>
+
+<!-- 13 · FINALISTS -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>13</b>/17</span></div>
+  <span class="chip during">During · Step 7</span>
+  <h1>Pick the <span class="s">finalists</span></h1>
+  <p class="lead">After round 3, scroll down to <b>Finale and game</b>.</p>
+  <div class="fig" style="padding:10px 24px;background:var(--paper);border:0"><img src="img/c-qualify.jpg" alt="" style="border-radius:16px"></div>
+  <ol class="steps ink">
+    <li><span>1</span><span>Choose <b>Top 4</b> or <b>Top 5</b>, press <span class="btn">Qualify top 5</span>.</span></li>
+    <li><span>2</span><span>Swap someone? Tap the <b>★</b> next to their name on the leaderboard.</span></li>
+  </ol>
+  <div class="fig" style="margin-top:14px"><img src="img/s08-qualification.jpg" alt=""></div>
+  <p class="cap">The projector draws the cut line</p>
+  <div class="prog"><i style="width:76.5%"></i></div>
+</section>
+
+<!-- 14 · FINALE & PODIUM -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>14</b>/17</span></div>
+  <span class="chip during">During · Step 8</span>
+  <h1>Finale &amp; <span class="s">podium</span></h1>
+  <div class="fig"><img src="img/s09-question-r4.jpg" alt=""></div>
+  <p class="cap">Round 4: only finalists answer, speed scores</p>
+  <div class="fig ink" style="margin-top:12px"><img src="img/s10-podium.jpg" alt=""></div>
+  <p class="cap">The winners</p>
+  <ol class="steps ink">
+    <li><span>1</span><span><span class="btn">Start round</span> on Round 4.</span></li>
+    <li><span>2</span><span>After the last reveal: <span class="btn ink">Show the podium</span>. Call the winners up.</span></li>
+  </ol>
+  <div class="prog"><i style="width:82.4%"></i></div>
+</section>
+
+<!-- 15 · HELP A PLAYER -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>15</b>/17</span></div>
+  <span class="chip help">Help</span>
+  <h1>Help a <span class="s">player</span></h1>
+  <p class="lead">What they see, and what to tell them.</p>
+  <div class="helpers">
+    <figure><div class="phone"><img src="img/p-02-home-unknown-code.jpg" alt=""></div><figcaption><b>“No game”</b>Wrong code. Copy it from the big screen.</figcaption></figure>
+    <figure><div class="phone"><img src="img/p-17-screen-guard-paused.jpg" alt=""></div><figcaption><b>“Paused”</b>They left the app. Tap the screen.</figcaption></figure>
+    <figure><div class="phone"><img src="img/p-27-removed-from-game.jpg" alt=""></div><figcaption><b>“Try again”</b>Removed or reset. Tap Join again.</figcaption></figure>
+  </div>
+  <div class="fixes">
+    <div class="fix"><p>Phone refreshed or locked?</p><p>No problem. They stay in with their score.</p></div>
+    <div class="fix"><p>Rude name?</p><p><b>Players</b> tab → <span class="btn red">Kick</span>. They can rejoin with a new name.</p></div>
+  </div>
+  <div class="prog"><i style="width:88.2%"></i></div>
+</section>
+
+<!-- 16 · IF SOMETHING GOES WRONG -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>16</b>/17</span></div>
+  <span class="chip help">Help</span>
+  <h1>If it goes <span class="s">sideways</span></h1>
+  <div class="fixes">
+    <div class="fix"><p>Question stuck</p><p>Press <span class="k">N</span> to skip to the next one.</p></div>
+    <div class="fix"><p>Started the wrong one</p><p><span class="btn out">Back to lobby</span> stops it. Nobody scores.</p></div>
+    <div class="fix"><p>Auto-run too fast</p><p>Press <b>Stop</b> in the black panel.</p></div>
+    <div class="fix"><p>Big screen frozen</p><p>Refresh the projector page. It's safe.</p></div>
+    <div class="fix"><p>Console says “Reconnecting”</p><p>Keep going. It still updates every 2 seconds.</p></div>
+  </div>
+  <div class="note warn"><span class="t">Don't</span><span><span class="btn red" style="margin-right:2px">Reset game…</span> wipes every score and can't be undone. Organizer only.</span></div>
+  <div class="prog"><i style="width:94.1%"></i></div>
+</section>
+
+<!-- 17 · CHEAT SHEET -->
+<section class="page">
+  <div class="bar"><img src="img/bh8-mark.webp" alt=""><span class="name">Coordinator guide</span><span class="num"><b>17</b>/17</span></div>
+  <span class="chip during">Cheat sheet</span>
+  <h1>The whole night, <span class="s">at a glance</span></h1>
+  <div class="flow">
+    <div><span>01</span><span>Projector up, players join</span><span></span></div>
+    <div><span>02</span><span>Round 1 · AI or human</span><span class="k">L</span></div>
+    <div><span>03</span><span>Round 2 · Two-up</span><span class="k">L</span></div>
+    <div><span>04</span><span>Round 3 · Four-up</span><span class="k">L</span></div>
+    <div class="hl"><span>05</span><span>Qualify the top 5</span><span>★</span></div>
+    <div><span>06</span><span>Round 4 · Finale</span><span></span></div>
+    <div class="pk"><span>07</span><span>Show the podium</span><span>🏆</span></div>
+  </div>
+  <div class="keys">
+    <div><b>R</b><span>Reveal</span></div>
+    <div><b>N</b><span>Next / skip</span></div>
+    <div><b>L</b><span>Leaderboard</span></div>
+  </div>
+  <p class="push" style="text-align:center;font-family:Script;font-size:40px;color:var(--pink-script);line-height:1">Have fun out there</p>
+  <div class="prog"><i style="width:100%"></i></div>
+</section>
+
+</body>
+</html>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, CircleAlert, ImagePlus, LoaderCircle, Sparkles, X } from "lucide-react";
+import { Camera, Check, CircleAlert, ImagePlus, Info, LoaderCircle, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -23,7 +23,8 @@ let slotKey = 0;
 /**
  * Add one question: pick the round, the prompt (the type's default until you edit it), an
  * optional explanation for the reveal, the images (1 for rounds 1 and 4, 2 for round 2, 4 for
- * round 3: drop them anywhere on the card, on a slot, or pick), and say which one is AI.
+ * round 3: drop them anywhere on the card, on a slot, or pick), and mark each picture AI or real
+ * (on multi-picture rounds any number can be AI, none included).
  * Every image is resized in the browser first (≤1600 px, WebP) with its own progress and errors,
  * and the question as a whole is kept under MAX_UPLOAD_BYTES (Vercel refuses bodies over 4.5 MB):
  * each image aims for its share, and on submit anything still over is shrunk further.
@@ -45,7 +46,8 @@ export function QuestionUploader({
   const [promptTouched, setPromptTouched] = useState(false);
   const [explanation, setExplanation] = useState("");
   const [slots, setSlots] = useState<(SlotState | null)[]>(() => Array(count).fill(null));
-  const [aiIndex, setAiIndex] = useState<number | null>(null);
+  /** Multi-picture rounds: indexes of the images marked AI. Empty is allowed (no AI picture). */
+  const [aiSet, setAiSet] = useState<number[]>([]);
   const [answer, setAnswer] = useState<"AI" | "HUMAN" | null>(null);
   const [uploading, setUploading] = useState<false | "fitting" | "sending">(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export function QuestionUploader({
     const next = slots.slice(0, count);
     while (next.length < count) next.push(null);
     setSlots(next);
-    if (aiIndex !== null && aiIndex >= count) setAiIndex(null);
+    setAiSet((cur) => cur.filter((i) => i < count));
     if (!promptTouched) setPrompt(DEFAULT_PROMPTS[type]);
     setFormError(null);
   }
@@ -132,15 +134,17 @@ export function QuestionUploader({
       out[i] = null;
       return out;
     });
-    if (aiIndex === i) setAiIndex(null);
+    setAiSet((cur) => cur.filter((j) => j !== i));
   };
+
+  const toggleAi = (i: number) =>
+    setAiSet((cur) => (cur.includes(i) ? cur.filter((j) => j !== i) : [...cur, i].sort((a, b) => a - b)));
 
   const ready = slots.filter((s) => s?.status === "ready").length;
   const preparing = slots.some((s) => s?.status === "preparing");
   const missing: string[] = [];
   if (ready < count) missing.push(count === 1 ? "Add the image" : `Add ${count - ready} more image${count - ready === 1 ? "" : "s"}`);
   if (type === "binary" && !answer) missing.push("say if it's AI or human");
-  if (type === "pick_ai" && aiIndex === null) missing.push("mark the AI image");
   const canSubmit = missing.length === 0 && !preparing && !uploading;
 
   const submit = async (e: React.FormEvent) => {
@@ -162,12 +166,12 @@ export function QuestionUploader({
         round,
         prompt: prompt.trim() || undefined,
         explanation: explanation.trim() || undefined,
-        ...(type === "binary" ? { correctAnswer: answer! } : { aiIndex: aiIndex! }),
+        ...(type === "binary" ? { correctAnswer: answer! } : { aiIndexes: aiSet.filter((i) => i < count) }),
         images,
       });
       toast.success(`Question added to round ${round}`);
       setSlots(Array(count).fill(null));
-      setAiIndex(null);
+      setAiSet([]);
       setAnswer(null);
       setExplanation("");
       await onCreated(round);
@@ -292,7 +296,7 @@ export function QuestionUploader({
             }}
           />
         </div>
-        <div className={cn("grid gap-2", count === 1 ? "grid-cols-1" : "grid-cols-2")} role={type === "pick_ai" ? "radiogroup" : undefined} aria-label={type === "pick_ai" ? "Which image is AI" : undefined}>
+        <div className={cn("grid gap-2", count === 1 ? "grid-cols-1" : "grid-cols-2")} role={type === "pick_ai" ? "group" : undefined} aria-label={type === "pick_ai" ? "Mark each image AI or real" : undefined}>
           {slots.map((s, i) => (
             <SlotTile
               key={i}
@@ -300,14 +304,25 @@ export function QuestionUploader({
               slot={s}
               single={count === 1}
               pickAi={type === "pick_ai"}
-              isAi={aiIndex === i}
+              isAi={aiSet.includes(i)}
               uploading={uploading !== false}
               onFiles={(files) => place(files, i)}
               onClear={() => clearSlot(i)}
-              onMarkAi={() => setAiIndex(i)}
+              onToggleAi={() => toggleAi(i)}
             />
           ))}
         </div>
+        {type === "pick_ai" && (
+          <p className="text-[0.8125rem] font-light text-ink/60">
+            Tap the tag on each picture to mark it AI or real. Any number can be AI.
+          </p>
+        )}
+        {type === "pick_ai" && ready > 0 && aiSet.length === 0 && (
+          <p className="flex items-start gap-2 rounded-tile bg-blue-50 px-3 py-2 text-[0.8125rem] leading-snug text-ink">
+            <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-blue" strokeWidth={2.2} />
+            No picture marked AI: players score by leaving all unmarked. Use this sparingly.
+          </p>
+        )}
         <p className="text-[0.75rem] font-light text-ink/60">
           Drop images anywhere on this card. They&apos;re resized to 1600 px WebP before upload{totalBytes ? ` (${formatBytes(totalBytes)} in all)` : ""}.
         </p>
@@ -380,7 +395,7 @@ function SlotTile({
   uploading,
   onFiles,
   onClear,
-  onMarkAi,
+  onToggleAi,
 }: {
   index: number;
   slot: SlotState | null;
@@ -390,7 +405,7 @@ function SlotTile({
   uploading: boolean;
   onFiles: (files: File[]) => void;
   onClear: () => void;
-  onMarkAi: () => void;
+  onToggleAi: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -482,17 +497,22 @@ function SlotTile({
           {pickAi && (
             <button
               type="button"
-              role="radio"
-              aria-checked={isAi}
-              onClick={onMarkAi}
+              aria-pressed={isAi}
+              aria-label={`Image ${letter} is AI`}
+              title={isAi ? `Image ${letter} is marked AI. Tap to mark it real.` : `Image ${letter} is marked real. Tap to mark it AI.`}
+              onClick={onToggleAi}
               disabled={uploading}
               className={cn(
-                "absolute left-1.5 top-1.5 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[0.6875rem] font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95]",
-                isAi ? "bg-pink text-ink" : "bg-white/90 text-ink/70 hover:text-ink",
+                "absolute left-1.5 top-1.5 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[0.6875rem] font-semibold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.95] motion-reduce:active:scale-100",
+                isAi ? "bg-pink text-ink" : "bg-white/90 text-ink/70 ring-1 ring-inset ring-ink/10 hover:text-ink",
               )}
             >
-              <Sparkles aria-hidden className="size-3.5" strokeWidth={2.2} />
-              {isAi ? "AI image" : "Mark as AI"}
+              {isAi ? (
+                <Sparkles aria-hidden className="size-3.5" strokeWidth={2.2} />
+              ) : (
+                <Camera aria-hidden className="size-3.5" strokeWidth={2.2} />
+              )}
+              {isAi ? "AI" : "Real"}
             </button>
           )}
         </>

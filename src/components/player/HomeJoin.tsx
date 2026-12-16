@@ -1,63 +1,48 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useAnimate, useReducedMotion } from "motion/react";
 import { ArrowUpRight } from "lucide-react";
-import { Button, Eyebrow, Field, Heading, Lead } from "@/components/ui";
+import { Button, Eyebrow, Heading } from "@/components/ui";
+import { CodeInput } from "@/components/ui/code-input";
+import { SurfGround, surfCard } from "@/components/ui/surf-ground";
 import { cn } from "@/lib/cn";
 import { EASE_HOUSE, Rise } from "./motion";
 
 const CODE_LEN = 6;
 
-/** Four tiles, one of them the imposter: the game in one glance. Decorative. */
-function Tiles() {
-  const reduce = useReducedMotion();
-  const tiles = [
-    { label: "A", tone: "bg-blue text-white" },
-    { label: "B", tone: "bg-paper-dim text-ink ring-1 ring-inset ring-line" },
-    { label: "AI", tone: "bg-pink text-ink" },
-    { label: "D", tone: "bg-ink text-white" },
-  ];
-  return (
-    <div aria-hidden className="grid grid-cols-4 gap-2">
-      {tiles.map((t, i) => (
-        <motion.span
-          key={t.label}
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 18, rotate: i === 2 ? -6 : 0 }}
-          animate={{ opacity: 1, y: 0, rotate: i === 2 ? -4 : 0 }}
-          transition={
-            reduce
-              ? { duration: 0.3 }
-              : i === 2
-                ? { type: "spring", stiffness: 260, damping: 18, delay: 0.55 }
-                : { duration: 0.7, ease: EASE_HOUSE, delay: 0.2 + i * 0.07 }
-          }
-          className={cn("grid aspect-square place-items-center rounded-tile font-pixel text-[clamp(1.5rem,8.5vw,2.75rem)]", t.tone)}
-        >
-          {t.label}
-        </motion.span>
-      ))}
-    </div>
-  );
-}
-
-/** The front door: one code box, one button. Works without JavaScript too (plain GET form). */
+/**
+ * The front door: the Design Heist blue with the surf along the foot and one white card holding
+ * everything: what this is, the code boxes and one black button. Works without JavaScript too (plain GET form; the code input carries `name`).
+ */
 export function HomeJoin({ initialCode, error }: { initialCode: string; error: string | null }) {
   const router = useRouter();
+  const reduce = useReducedMotion();
   const [code, setCode] = useState(initialCode.slice(0, CODE_LEN));
   const [localError, setLocalError] = useState<string | null>(null);
   // The server's error shows until the code is edited; a new submit shows the next answer.
   const [editedSince, setEditedSince] = useState(false);
+  // Bumped on each refused submit, so the boxes shake again for the same message.
+  const [refusals, setRefusals] = useState(0);
   const [pending, startTransition] = useTransition();
+  const [boxes, animate] = useAnimate<HTMLDivElement>();
+
+  // A refused code shakes the boxes once: on a local refusal, and when the server sends an error.
+  useEffect(() => {
+    if (reduce || (!refusals && !error) || !boxes.current) return;
+    animate(boxes.current, { x: [0, -7, 6, -4, 2, 0] }, { duration: 0.4, ease: EASE_HOUSE });
+  }, [refusals, error, reduce, animate, boxes]);
 
   const shownError = localError ?? (editedSince ? null : error);
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (code.length < 4) {
+    if (pending) return;
+    if (code.length < CODE_LEN) {
       setLocalError(code ? "Codes are six letters and numbers." : "Type the code from the big screen.");
+      setRefusals((n) => n + 1);
       return;
     }
     setLocalError(null);
@@ -66,65 +51,76 @@ export function HomeJoin({ initialCode, error }: { initialCode: string; error: s
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-[30rem] flex-1 flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))] md:justify-center md:py-16">
-      <Rise>
-        <Eyebrow dot>BeachHack&apos;27 · Live quiz</Eyebrow>
-      </Rise>
-
-      <Rise i={1} className="mt-7">
-        <Heading as="h1" size="display" script="imposter" className="text-[clamp(3rem,15vw,4.75rem)] leading-[0.95]">
-          Spot the imposter
-        </Heading>
-      </Rise>
-
-      <Rise i={2} className="mt-5">
-        <Lead className="text-[1.0625rem]">One picture in every round was made by AI. Find it before the clock runs out.</Lead>
-      </Rise>
-
-      <div className="mt-8">
-        <Tiles />
-      </div>
-
-      <form action="/" method="get" onSubmit={submit} noValidate className="mt-auto flex flex-col gap-4 pt-10 md:mt-10">
-        <Rise i={4}>
-          <Field
-            label="Game code"
-            name="code"
-            pixel
-            size="lg"
-            placeholder="ABC123"
-            autoComplete="off"
-            autoCapitalize="characters"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="go"
-            maxLength={CODE_LEN}
-            value={code}
-            onChange={(e) => {
-              setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, CODE_LEN));
-              setLocalError(null);
-              setEditedSince(true);
-            }}
-            error={shownError ?? undefined}
-            hint={shownError ? undefined : "It's on the big screen."}
-          />
-        </Rise>
-        <Rise i={5}>
-          <Button type="submit" size="lg" block loading={pending}>
-            {pending ? "Finding your game" : "Join"}
-          </Button>
-        </Rise>
-      </form>
-
-      <Rise i={6} className="mt-8 flex justify-center">
-        <Link
-          href="/admin"
-          className="inline-flex min-h-11 items-center gap-1 text-[0.875rem] font-light text-ink/60 underline-offset-4 hover:underline"
+    <SurfGround>
+      <main className="flex flex-1 items-center justify-center px-4 pb-[max(2rem,calc(env(safe-area-inset-bottom)+1rem))] pt-[max(1rem,env(safe-area-inset-top))] sm:py-10">
+        <motion.section
+          aria-labelledby="join-title"
+          initial={{ opacity: 0, y: reduce ? 0 : 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, ease: EASE_HOUSE }}
+          className={cn(surfCard, "max-w-[440px]")}
         >
-          Hosting? Open the console
-          <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={2} />
-        </Link>
-      </Rise>
-    </main>
+          <div className="flex flex-col items-center text-center">
+            <Rise i={1}>
+              <Eyebrow dot>Design Heist · Live quiz</Eyebrow>
+            </Rise>
+            <Rise i={2} className="mt-3">
+              <Heading
+                as="h1"
+                id="join-title"
+                size="lg"
+                script="imposter"
+                align="center"
+                className="text-[clamp(2.25rem,10.5vw,3rem)] leading-[1]"
+              >
+                Find the imposter image
+              </Heading>
+            </Rise>
+            <Rise i={3} className="mt-3">
+              <p className="max-w-[34ch] text-balance text-[0.9375rem] font-light leading-relaxed text-ink/70 sm:text-[1rem]">
+                Each round hides an imposter image: a picture made by AI among real ones. Find it before the clock runs out.
+              </p>
+            </Rise>
+          </div>
+
+          <form action="/" method="get" onSubmit={submit} noValidate className="mt-7 flex flex-col gap-5">
+            <Rise i={4}>
+              <div ref={boxes}>
+                <CodeInput
+                  label="Game code"
+                  name="code"
+                  length={CODE_LEN}
+                  value={code}
+                  placeholder="ABC123"
+                  onChange={(next) => {
+                    setCode(next);
+                    setLocalError(null);
+                    setEditedSince(true);
+                  }}
+                  error={shownError ?? undefined}
+                  hint={shownError ? undefined : "It's on the big screen."}
+                  disabled={pending}
+                />
+              </div>
+            </Rise>
+            <Rise i={5}>
+              <Button type="submit" tone="ink" size="lg" block loading={pending}>
+                {pending ? "Finding your game" : "Join the room"}
+              </Button>
+            </Rise>
+          </form>
+
+          <Rise i={6} className="mt-6 flex justify-center border-t border-line pt-2">
+            <Link
+              href="/admin"
+              className="inline-flex min-h-11 items-center gap-1 text-[0.875rem] font-light text-ink/65 underline-offset-4 hover:text-ink hover:underline"
+            >
+              Hosting? Open the console
+              <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={2} />
+            </Link>
+          </Rise>
+        </motion.section>
+      </main>
+    </SurfGround>
   );
 }

@@ -132,7 +132,7 @@ test("reveal highlights the correct slot and shows the votes", async ({ page }) 
   const tile = page.locator(`[data-slot="${correct}"]`);
   await expect(tile).toHaveAttribute("data-correct", "true");
   await expect(page.locator("[data-correct]")).toHaveCount(1);
-  await expect(page.getByText("was the AI")).toBeVisible();
+  await expect(page.getByText(/was the\s*imposter\s*image/)).toBeVisible();
   await expect(page.getByRole("list", { name: "How the room voted" }).getByRole("listitem")).toHaveCount(4);
   expect(errors).toEqual([]);
 });

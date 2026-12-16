@@ -14,6 +14,12 @@ const fields = z.object({
   explanation: z.string().max(1000).optional(),
   correctAnswer: z.enum(["AI", "HUMAN"]).optional(),
   aiIndex: z.coerce.number().int().min(0).max(3).optional(),
+  /** Every AI image's index, comma-separated ("0,2"); "none" when no image is AI. */
+  aiIndexes: z
+    .string()
+    .regex(/^(none|[0-3](,[0-3]){0,3})$/)
+    .transform((v) => (v === "none" ? [] : v.split(",").map(Number)))
+    .optional(),
 });
 
 const reorder = z.object({ round: z.number().int().min(1).max(4), order: z.array(z.uuid()).max(200) });
@@ -25,7 +31,8 @@ export const GET = handle(async (_req: Request, ctx: IdParams) => {
 });
 
 /**
- * Multipart: round, prompt?, explanation?, correctAnswer (rounds 1/4), aiIndex (rounds 2/3),
+ * Multipart: round, prompt?, explanation?, correctAnswer (rounds 1/4), aiIndexes (rounds 2/3:
+ * "0,2", or "none"; the older single aiIndex still works),
  * files under `images` (or `images[]`) in display order.
  */
 export const POST = handle(async (req: Request, ctx: IdParams) => {
@@ -49,6 +56,7 @@ export const POST = handle(async (req: Request, ctx: IdParams) => {
     explanation: text("explanation"),
     correctAnswer: text("correctAnswer"),
     aiIndex: text("aiIndex"),
+    aiIndexes: text("aiIndexes"),
   });
   const files = [...form.getAll("images"), ...form.getAll("images[]")].filter((f): f is File => typeof f !== "string");
   const buffers = await Promise.all(files.map(async (f) => Buffer.from(await f.arrayBuffer())));

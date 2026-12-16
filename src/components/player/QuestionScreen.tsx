@@ -3,7 +3,8 @@
 import { useCallback, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronRight, Eye, Maximize2 } from "lucide-react";
-import { Countdown, Eyebrow, Heading, Label, PixelNumber } from "@/components/ui";
+import { Eyebrow, Heading, Label, PixelNumber } from "@/components/ui";
+import { TimerBar } from "@/components/ui/timer-bar";
 import { ProtectedImage } from "@/components/protect";
 import { ApiError, imageSlots, questionImageUrl, submitAnswer } from "@/lib/client/api";
 import type { MeRow, PublicStateRow, Slot } from "@/lib/game/types";
@@ -15,7 +16,7 @@ import { EASE_HOUSE, EASE_OUT, Screen, SPRING_TOUCH } from "./motion";
 /** How long the pressed button holds before the calm "locked in" card takes over. */
 const PRESS_HOLD_MS = 280;
 
-type Pick = { qid: string; choice: Slot };
+type Pick = { qid: string; choice: string };
 
 /**
  * The running question. Players get one tap: it locks optimistically (the server keeps the first
@@ -40,7 +41,7 @@ export function QuestionScreen({
   watermark: string;
   spectator: boolean;
   /** The server accepted (or already had) this phone's answer for `qid`. */
-  onAnswered?: (qid: string, choice: Slot) => void;
+  onAnswered?: (qid: string, choice: string) => void;
 }) {
   const reduce = useReducedMotion();
   const qid = state.active_question_id ?? "";
@@ -54,16 +55,21 @@ export function QuestionScreen({
   // The question an answer is already on its way for. A ref, not state, so two taps inside one
   // frame (before React re-renders the buttons as disabled) still send only one request.
   const sending = useRef<string | null>(null);
+  // Several pictures: the ones this player has marked as AI so far (any number, none included).
+  const [marked, setMarked] = useState<{ qid: string; slots: string[] }>({ qid: "", slots: [] });
+  const markedSlots = marked.qid === qid ? marked.slots : [];
 
   const serverChoice = me && me.answer_question_id === qid ? me.answer_choice : null;
   const localChoice = pick?.qid === qid ? pick.choice : null;
   const myChoice = serverChoice ?? localChoice;
   // A choice the server already holds (e.g. after a reload) shows the locked card straight away.
-  const showLocked = Boolean(myChoice) && (serverChoice !== null || settledQid === qid);
+  // "" is a real answer (none of the pictures is AI); only null means not answered yet.
+  const answered = myChoice !== null;
+  const showLocked = answered && (serverChoice !== null || settledQid === qid);
 
   const answer = useCallback(
-    (choice: Slot) => {
-      if (!qid || myChoice || !open || spectator || sending.current === qid) return;
+    (choice: string) => {
+      if (!qid || answered || !open || spectator || sending.current === qid) return;
       sending.current = qid;
       setPick({ qid, choice });
       setError(null);
@@ -90,14 +96,30 @@ export function QuestionScreen({
           setError({ qid, message });
         });
     },
-    [qid, myChoice, open, spectator, reduce, code, token, onAnswered],
+    [qid, answered, open, spectator, reduce, code, token, onAnswered],
+  );
+
+  const toggle = useCallback(
+    (slot: string) => {
+      if (!qid || answered || !open || spectator) return;
+      navigator.vibrate?.(8);
+      setMarked((m) => {
+        const cur = m.qid === qid ? m.slots : [];
+        return { qid, slots: cur.includes(slot) ? cur.filter((x) => x !== slot) : [...cur, slot].sort() };
+      });
+    },
+    [qid, answered, open, spectator],
+  );
+  const submitMarked = useCallback(
+    () => answer(marked.qid === qid ? [...marked.slots].sort().join("") : ""),
+    [answer, marked, qid],
   );
 
   const label = roundLabel(state.current_round);
   const { n, total } = questionNumber(state);
   const endsMs = state.question_ends_at ? new Date(state.question_ends_at).getTime() : 0;
   const totalMs = state.question_duration_sec * 1000;
-  // Re-anchors the ring a few times a second; it glides on its own in between.
+  // Re-anchors the timer a few times a second; it glides on its own in between.
   const remainingMs = quarters === null ? totalMs : Math.max(0, endsMs - now());
 
   const binary = state.active_type === "binary";
@@ -107,9 +129,9 @@ export function QuestionScreen({
   const errorMsg = error?.qid === qid ? error.message : null;
 
   return (
-    <Screen className="flex flex-1 flex-col gap-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-2.5 pt-1">
+    <Screen className="flex flex-1 flex-col gap-5 [@media(max-height:640px)]:gap-3.5">
+      <TimerBar remainingMs={remainingMs} totalMs={totalMs} running={!state.timer_expired && quarters !== null}>
+        <div className="flex min-w-0 flex-col gap-2">
           <Eyebrow dot>
             {label.kicker} · {label.ask}
           </Eyebrow>
@@ -118,16 +140,17 @@ export function QuestionScreen({
             {state.current_round === 4 && !spectator && <span> · speed counts</span>}
           </p>
         </div>
-        <Countdown remainingMs={remainingMs} totalMs={totalMs} running={!state.timer_expired && quarters !== null} size={72} />
-      </div>
+      </TimerBar>
 
       <Heading as="h1" size="md" className="text-[1.625rem] leading-[1.12]">
-        {state.active_prompt ?? (binary ? "AI or human?" : "Which one is the AI?")}
+        {state.active_prompt ?? (binary ? "AI or human?" : "Tap every picture made by AI, then submit.")}
       </Heading>
 
       {!mirror && !spectator && (
         <p className="-mt-2 text-[0.9375rem] font-light text-ink/65">
-          {binary ? "The picture is on the big screen." : "The pictures are on the big screen. Tap the letter."}
+          {binary
+            ? "The picture is on the big screen."
+            : "The pictures are on the big screen. Mark every letter you think is AI. There may be more than one, or none."}
         </p>
       )}
 
@@ -140,7 +163,13 @@ export function QuestionScreen({
 
       {/* Images, when the host mirrors them to phones (or for spectators to follow along). */}
       {mirror && slots.length > 0 && (binary || spectator || showLocked) && (
-        <div className={cn("grid gap-2.5", slots.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+        // Once answered, the pictures step back to a row of thumbnails so the locked card fits.
+        <div
+          className={cn(
+            "grid",
+            slots.length === 1 ? "grid-cols-1" : showLocked && slots.length > 2 ? "grid-cols-4 gap-2" : "grid-cols-2 gap-2.5",
+          )}
+        >
           {slots.map((slot) => (
             <ZoomTile
               key={`${qid}:${slot}`}
@@ -149,9 +178,10 @@ export function QuestionScreen({
               showLetter={!binary}
               watermark={watermark}
               wide={slots.length === 1}
-              tall={slots.length === 2}
+              tall={slots.length === 2 && !showLocked}
+              small={showLocked}
               onZoom={() => setZoom(slot)}
-              dim={!binary && Boolean(myChoice) && myChoice !== slot}
+              dim={!binary && answered && !(myChoice ?? "").includes(slot)}
             />
           ))}
         </div>
@@ -161,9 +191,9 @@ export function QuestionScreen({
         <AnimatePresence mode="wait" initial={false}>
           {spectator ? (
             <AnsweredMeter key="spectator" state={state} what="finalists" />
-          ) : showLocked && myChoice ? (
+          ) : showLocked && myChoice !== null ? (
             <LockedCard key="locked" choice={myChoice} state={state} compact={mirror && slots.length > 0} />
-          ) : !open && !myChoice ? (
+          ) : !open && !answered ? (
             <TimeUpCard key="timeup" />
           ) : (
             <motion.div
@@ -177,20 +207,25 @@ export function QuestionScreen({
                 </p>
               )}
               {binary ? (
-                <BinaryButtons picked={myChoice} disabled={!open} onPick={answer} compact={mirror} />
-              ) : mirror ? (
-                <PickImageGrid
-                  slots={slots}
-                  picked={myChoice}
-                  disabled={!open}
-                  onPick={answer}
-                  srcFor={srcFor}
-                  watermark={watermark}
-                  onZoom={setZoom}
-                  qid={qid}
-                />
+                <BinaryButtons picked={myChoice as Slot | null} disabled={!open} onPick={answer} compact={mirror} />
               ) : (
-                <LetterButtons slots={slots} picked={myChoice} disabled={!open} onPick={answer} />
+                <>
+                  {mirror ? (
+                    <PickImageGrid
+                      slots={slots}
+                      marked={markedSlots}
+                      disabled={!open || answered}
+                      onToggle={toggle}
+                      srcFor={srcFor}
+                      watermark={watermark}
+                      onZoom={setZoom}
+                      qid={qid}
+                    />
+                  ) : (
+                    <LetterButtons slots={slots} marked={markedSlots} disabled={!open || answered} onToggle={toggle} />
+                  )}
+                  <SubmitPicks count={markedSlots.length} disabled={!open || answered} onSubmit={submitMarked} />
+                </>
               )}
             </motion.div>
           )}
@@ -203,7 +238,8 @@ export function QuestionScreen({
         slot={zoom}
         watermark={watermark}
         onClose={() => setZoom(null)}
-        onPick={!binary && !spectator && !myChoice ? () => zoom && answer(zoom as Slot) : undefined}
+        onPick={!binary && !spectator && !answered ? () => zoom && toggle(zoom) : undefined}
+        pickLabel={zoom && markedSlots.includes(zoom) ? `Unmark ${zoom}` : `Mark ${zoom ?? ""} as AI`}
         canPick={open}
       />
     </Screen>
@@ -241,7 +277,7 @@ function BinaryButtons({
     { choice: "AI", title: "AI", sub: "A machine made it", tone: "bg-blue text-white" },
   ];
   return (
-    <div className={cn("grid gap-3", compact ? "grid-cols-2" : "max-h-[30rem] min-h-[20rem] flex-1 auto-rows-fr grid-cols-1")}>
+    <div className={cn("grid gap-3", compact ? "grid-cols-2" : "max-h-[30rem] min-h-[14rem] flex-1 auto-rows-fr grid-cols-1")}>
       {options.map((o) => {
         const st = picked === null ? "idle" : picked === o.choice ? "picked" : "other";
         return (
@@ -255,12 +291,12 @@ function BinaryButtons({
             className={cn(
               pressClasses(st, disabled),
               "flex flex-col justify-between rounded-panel p-5",
-              compact ? "min-h-32" : "min-h-[9.5rem] h-full",
+              compact ? "min-h-28" : "h-full min-h-[6.5rem]",
               o.tone,
             )}
           >
             <span className="flex items-start justify-between gap-3">
-              <span className={cn("font-light leading-none tracking-[-0.045em]", compact ? "text-[2.25rem]" : "text-[3.25rem]")}>
+              <span className={cn("font-light leading-none tracking-[-0.045em]", compact ? "text-[2.25rem]" : "text-[clamp(2.5rem,13vw,3.25rem)]")}>
                 {o.title}
               </span>
               {st === "picked" && <PickedDisc />}
@@ -275,37 +311,41 @@ function BinaryButtons({
 
 function LetterButtons({
   slots,
-  picked,
+  marked,
   disabled,
-  onPick,
+  onToggle,
 }: {
   slots: Slot[];
-  picked: Slot | null;
+  marked: string[];
   disabled: boolean;
-  onPick: (c: Slot) => void;
+  onToggle: (c: string) => void;
 }) {
   return (
     <div className="grid grid-cols-2 gap-3">
       {slots.map((slot) => {
-        const st = picked === null ? "idle" : picked === slot ? "picked" : "other";
+        const on = marked.includes(slot);
         return (
           <motion.button
             key={slot}
             type="button"
-            aria-label={`${slot} is the AI`}
-            disabled={disabled || picked !== null}
-            onClick={() => onPick(slot)}
-            animate={st === "picked" ? { scale: [0.95, 1] } : { scale: 1 }}
+            aria-pressed={on}
+            aria-label={`Picture ${slot} is AI`}
+            disabled={disabled}
+            onClick={() => onToggle(slot)}
+            animate={on ? { scale: [0.95, 1] } : { scale: 1 }}
             transition={SPRING_TOUCH}
             className={cn(
-              pressClasses(st, disabled),
+              pressClasses("idle", disabled),
               "grid place-items-center rounded-panel",
-              slots.length > 2 ? "aspect-[1/0.82]" : "aspect-[1/1.25]",
-              st === "picked" ? "bg-blue text-white" : "bg-paper-dim text-ink ring-1 ring-inset ring-line",
+              slots.length > 2 ? "aspect-[1/0.7]" : "aspect-[1/1.05]",
+              on ? "bg-blue text-white" : "bg-paper-dim text-ink ring-1 ring-inset ring-line",
             )}
           >
-            <span className="font-pixel text-[clamp(4rem,22vw,6rem)] leading-none">{slot}</span>
-            {st === "picked" && (
+            <span className="font-pixel text-[clamp(3.5rem,20vw,5.5rem)] leading-none">{slot}</span>
+            <span className={cn("absolute bottom-3 left-0 right-0 text-center text-[0.8125rem] font-medium", on ? "text-white" : "text-ink/60")}>
+              {on ? "Marked AI" : "Tap if AI"}
+            </span>
+            {on && (
               <span className="absolute right-3 top-3">
                 <PickedDisc />
               </span>
@@ -317,20 +357,50 @@ function LetterButtons({
   );
 }
 
+/** Sends the marked set. Nothing marked is a real answer: "none of these is AI". */
+function SubmitPicks({ count, disabled, onSubmit }: { count: number; disabled: boolean; onSubmit: () => void }) {
+  return (
+    <motion.button
+      type="button"
+      disabled={disabled}
+      onClick={onSubmit}
+      whileTap={{ scale: 0.97 }}
+      transition={SPRING_TOUCH}
+      className={cn(
+        "flex min-h-14 touch-manipulation items-center justify-between rounded-full bg-ink pl-6 pr-2 text-[1rem] font-semibold text-white transition-opacity",
+        disabled && "opacity-45",
+      )}
+    >
+      <span>
+        {count === 0 ? (
+          "Submit: none is AI"
+        ) : (
+          <>
+            Submit <span className="font-pixel">{count}</span> as AI
+          </>
+        )}
+      </span>
+      <span aria-hidden className="grid size-10 place-items-center rounded-full bg-white text-ink">
+        <ChevronRight className="size-5" strokeWidth={2.4} />
+      </span>
+    </motion.button>
+  );
+}
+
 function PickImageGrid({
   slots,
-  picked,
+  marked,
   disabled,
-  onPick,
+  onToggle,
   srcFor,
   watermark,
   onZoom,
   qid,
 }: {
   slots: Slot[];
-  picked: Slot | null;
+  marked: string[];
   disabled: boolean;
-  onPick: (c: Slot) => void;
+  onToggle: (c: string) => void;
   srcFor: (slot: string) => string | null;
   watermark: string;
   onZoom: (slot: string) => void;
@@ -339,9 +409,9 @@ function PickImageGrid({
   return (
     <div className="grid grid-cols-2 gap-x-2.5 gap-y-3">
       {slots.map((slot) => {
-        const st = picked === null ? "idle" : picked === slot ? "picked" : "other";
+        const on = marked.includes(slot);
         return (
-          <div key={`${qid}:${slot}`} className={cn("flex flex-col gap-2 transition-opacity duration-200", st === "other" && "opacity-30")}>
+          <div key={`${qid}:${slot}`} className="flex flex-col gap-2">
             <ZoomTile
               src={srcFor(slot)}
               slot={slot}
@@ -349,24 +419,26 @@ function PickImageGrid({
               watermark={watermark}
               onZoom={() => onZoom(slot)}
               tall={slots.length <= 2}
+              ring={on}
             />
             <motion.button
               type="button"
-              disabled={disabled || picked !== null}
-              onClick={() => onPick(slot)}
-              animate={st === "picked" ? { scale: [0.95, 1] } : { scale: 1 }}
+              aria-pressed={on}
+              disabled={disabled}
+              onClick={() => onToggle(slot)}
+              animate={on ? { scale: [0.95, 1] } : { scale: 1 }}
               transition={SPRING_TOUCH}
               className={cn(
-                pressClasses(st === "other" ? "idle" : st, disabled),
+                pressClasses("idle", disabled),
                 "flex min-h-12 items-center justify-between rounded-full pl-5 pr-1.5 text-[0.9375rem] font-semibold",
-                st === "picked" ? "bg-blue text-white" : "bg-ink text-white",
+                on ? "bg-blue text-white" : "bg-paper-dim text-ink ring-1 ring-inset ring-line",
               )}
             >
               <span>
-                <span className="font-pixel">{slot}</span> is the AI
+                <span className="font-pixel">{slot}</span> {on ? "marked AI" : "is AI?"}
               </span>
-              <span aria-hidden className="grid size-9 place-items-center rounded-full bg-white text-ink">
-                {st === "picked" ? <Check className="size-[18px]" strokeWidth={2.6} /> : <ChevronRight className="size-[18px]" strokeWidth={2.4} />}
+              <span aria-hidden className={cn("grid size-9 place-items-center rounded-full", on ? "bg-white text-ink" : "bg-ink/10 text-ink/50")}>
+                <Check className="size-[18px]" strokeWidth={2.6} />
               </span>
             </motion.button>
           </div>
@@ -398,7 +470,9 @@ function ZoomTile({
   onZoom,
   wide = false,
   tall = false,
+  small = false,
   dim = false,
+  ring = false,
 }: {
   src: string | null;
   slot: string;
@@ -408,7 +482,11 @@ function ZoomTile({
   wide?: boolean;
   /** Portrait tiles when only two pictures share the row. */
   tall?: boolean;
+  /** After answering: a shorter picture, a smaller letter, no zoom badge. */
+  small?: boolean;
   dim?: boolean;
+  /** Marked as AI by this player. */
+  ring?: boolean;
 }) {
   if (!src) return null;
   return (
@@ -418,19 +496,27 @@ function ZoomTile({
       aria-label={showLetter ? `Open picture ${slot} bigger` : "Open the picture bigger"}
       className={cn(
         "group relative block w-full touch-manipulation overflow-hidden rounded-tile transition-[transform,opacity] duration-200 ease-out active:scale-[0.98]",
-        wide ? "aspect-[4/3] max-h-[34vh]" : tall ? "aspect-[3/4]" : "aspect-square",
+        wide ? cn("aspect-[4/3]", small ? "max-h-[24vh]" : "max-h-[34vh]") : tall ? "aspect-[3/4] max-h-[42vh]" : small ? "aspect-square" : "aspect-square [@media(max-height:760px)]:aspect-[5/4]",
         dim && "opacity-30",
+        ring && "ring-4 ring-blue ring-offset-2 ring-offset-paper",
       )}
     >
       <ProtectedImage src={src} alt={showLetter ? `Picture ${slot}` : "The picture"} watermark={watermark} className="absolute inset-0" />
       {showLetter && (
-        <span className="absolute left-2 top-2 grid size-8 place-items-center rounded-full bg-white font-pixel text-[0.9375rem] text-ink">
+        <span
+          className={cn(
+            "absolute grid place-items-center rounded-full bg-white font-pixel text-ink",
+            small ? "left-1 top-1 size-6 text-[0.75rem]" : "left-2 top-2 size-8 text-[0.9375rem]",
+          )}
+        >
           {slot}
         </span>
       )}
-      <span className="absolute bottom-2 right-2 grid size-8 place-items-center rounded-full bg-ink/70 text-white">
-        <Maximize2 aria-hidden className="size-4" strokeWidth={2.2} />
-      </span>
+      {!small && (
+        <span className="absolute bottom-2 right-2 grid size-8 place-items-center rounded-full bg-ink/70 text-white">
+          <Maximize2 aria-hidden className="size-4" strokeWidth={2.2} />
+        </span>
+      )}
     </button>
   );
 }
@@ -468,9 +554,9 @@ function AnsweredMeter({ state, what = "players", dark = false }: { state: Publi
   );
 }
 
-function LockedCard({ choice, state, compact }: { choice: Slot; state: PublicStateRow; compact: boolean }) {
+function LockedCard({ choice, state, compact }: { choice: string; state: PublicStateRow; compact: boolean }) {
   const reduce = useReducedMotion();
-  const word = choice === "AI" || choice === "HUMAN";
+  const word = choice === "AI" || choice === "HUMAN" || choice === "";
   const what = state.current_round === 4 ? "finalists" : "players";
   const big = (
     <motion.span
@@ -481,11 +567,11 @@ function LockedCard({ choice, state, compact }: { choice: Slot; state: PublicSta
       className={cn(
         "shrink-0 leading-none",
         word
-          ? cn("font-light tracking-[-0.05em]", compact ? "text-[3rem]" : "text-[5.5rem]")
-          : cn("font-pixel", compact ? "text-[4rem]" : "text-[7rem]"),
+          ? cn("font-light tracking-[-0.05em]", compact ? "text-[clamp(2.25rem,12vw,3rem)]" : "text-[clamp(3.25rem,21vw,5.5rem)]")
+          : cn("font-pixel", compact ? "text-[4rem]" : "text-[clamp(4.5rem,26vw,7rem)]"),
       )}
     >
-      {choiceName(choice)}
+      {word ? choiceName(choice) : choice.split("").join(" ")}
     </motion.span>
   );
   return (
@@ -496,7 +582,7 @@ function LockedCard({ choice, state, compact }: { choice: Slot; state: PublicSta
       exit={{ opacity: 0, transition: { duration: 0.15 } }}
       className={cn(
         "flex flex-col justify-between rounded-panel bg-ink text-white",
-        compact ? "gap-5 p-5" : "max-h-[30rem] min-h-[11rem] flex-1 gap-6 p-6",
+        compact ? "gap-5 p-5" : "max-h-[30rem] min-h-[11rem] flex-1 gap-6 p-6 [@media(max-height:640px)]:gap-4 [@media(max-height:640px)]:p-5",
       )}
     >
       <div className={cn("flex gap-4", compact ? "items-end justify-between" : "flex-col")}>

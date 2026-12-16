@@ -19,6 +19,7 @@ export function ImageLightbox({
   watermark,
   onClose,
   onPick,
+  pickLabel,
   canPick,
 }: {
   open: boolean;
@@ -27,6 +28,8 @@ export function ImageLightbox({
   watermark?: string;
   onClose: () => void;
   onPick?: () => void;
+  /** Button text while answers are open. */
+  pickLabel?: string;
   canPick?: boolean;
 }) {
   const reduce = useReducedMotion();
@@ -92,7 +95,7 @@ export function ImageLightbox({
               onClick={(e) => e.stopPropagation()}
             >
               <Button tone="light" size="lg" block disabled={!canPick} onClick={onPick}>
-                {canPick ? `${slot} is the AI` : "Answers are locked"}
+                {canPick ? (pickLabel ?? `${slot} is the AI`) : "Answers are locked"}
               </Button>
             </div>
           )}

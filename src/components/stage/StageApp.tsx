@@ -119,7 +119,7 @@ function useStageGuard() {
 function LoadingScene({ missing }: { missing: boolean }) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-10 text-center">
-      <StageEyebrow>AI Imposter · BeachHack&apos;27</StageEyebrow>
+      <StageEyebrow>Design Heist</StageEyebrow>
       <p className="text-[96px] font-light leading-none tracking-[-0.05em] text-ink">
         {missing ? "This game was removed" : "Getting the stage ready"}
       </p>

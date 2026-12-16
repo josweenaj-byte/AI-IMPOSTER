@@ -1,6 +1,6 @@
-# AI Imposter — BeachHack'27
+# AI Imposter — Design Heist
 
-A live "spot the AI image" quiz for up to 30 players. Players answer on their phones, a projector
+A live "spot the AI image" quiz for any number of players. Players answer on their phones, a projector
 shows the pictures and the scores, and a host runs the game from an admin console.
 
 - **Next.js 16** (App Router, Route Handlers, `src/proxy.ts`) deployed on **Vercel**

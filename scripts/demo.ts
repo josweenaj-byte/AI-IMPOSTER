@@ -131,7 +131,7 @@ export async function seedDemoGame(db: NodePgDatabase<typeof schema>): Promise<{
 
   const gameId = await db.transaction(async (tx) => {
     const lobby = {
-      name: "BeachHack'27 rehearsal",
+      name: "Design Heist rehearsal",
       rehearsal: true,
       phase: "LOBBY",
       current_round: 1,

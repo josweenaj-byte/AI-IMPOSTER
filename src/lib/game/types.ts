@@ -21,8 +21,12 @@ export function imageCountFor(round: Round): number {
 
 export type PerRound<T> = Record<"1" | "2" | "3" | "4", T>;
 
+/** The top 5 teams by score go through to the finale (round 4). Fixed for every game. */
+export const FINALIST_COUNT = 5;
+
 export type GameSettings = {
-  finalistCount: 4 | 5;
+  /** Always FINALIST_COUNT; kept in settings so the stage and phones can read it. */
+  finalistCount: typeof FINALIST_COUNT;
   roundTimers: PerRound<number>;
   roundPoints: PerRound<number>;
   speedBonusMax: PerRound<number>;
@@ -54,7 +58,11 @@ export type PublicStateRow = {
   timer_expired: boolean;
   auto_run: boolean;
   auto_next_at: Date | null;
-  reveal: { correctSlot: Slot; voteCounts: Record<string, number>; explanation: string | null } | null;
+  /**
+   * `correctSlot`: "AI" | "HUMAN" for a single image; for several, every AI slot in slot order
+   * ("AC"), or "" when none of them is AI. `voteCounts`: per slot, how many chose / flagged it.
+   */
+  reveal: { correctSlot: string; voteCounts: Record<string, number>; explanation: string | null; answers?: number } | null;
   progress: { totals: Record<string, number>; completed: Record<string, number> };
   public_settings: Pick<GameSettings, "finalistCount" | "finaleResetScores" | "mirrorImagesToPlayers">;
   /** Answers to the active question. */
@@ -90,20 +98,21 @@ export type RankedRow = LeaderboardRow & { rank: number; display_score: number }
 
 /** Row of a player's own live query. */
 export type MeRow = LeaderboardRow & {
-  answer_choice: Slot | null;
+  /** "AI" | "HUMAN", or for several pictures the sorted slots marked AI ("AC", "" for none). */
+  answer_choice: string | null;
   answer_is_correct: boolean | null;
   answer_points: number | null;
   answer_question_id: string | null;
 };
 
 /** Admin-only live vote split for the running question. */
-export type VoteRow = { choice: Slot; votes: number };
+export type VoteRow = { choice: string; votes: number };
 
 export type ApiError = { error: { code: string; message: string } };
 
 /** Admin-only: the whole game row (includes the correct slot of the running question). */
 export type AdminGameRow = PublicStateRow & {
-  active_correct_slot: Slot | null;
+  active_correct_slot: string | null;
   auto_finish_phase: "LEADERBOARD" | "FINALE_PODIUM" | null;
   completed_question_ids: string[];
   settings: GameSettings;

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { ScreenGuard } from "@/components/protect";
 import { useGameLive } from "@/hooks/useGameLive";
+import { usePhoneGameMode } from "@/hooks/usePhoneGameMode";
 import { usePlayerSession } from "@/hooks/usePlayerSession";
 import type { JoinResponse } from "@/lib/client/api";
 import type { LeaderboardRow, PublicStateRow, Slot } from "@/lib/game/types";
@@ -42,8 +43,8 @@ export function PlayerApp({
   const [joined, setJoined] = useState<{ token: string; player: JoinResponse["player"] } | null>(null);
   // The last answer the server accepted from this phone: the reveal falls back to it if the live
   // `me` row is a beat behind (an answer in the last second), so it never says "Missed".
-  const [lastPick, setLastPick] = useState<{ qid: string; choice: Slot } | null>(null);
-  const onAnswered = useCallback((qid: string, choice: Slot) => setLastPick({ qid, choice }), []);
+  const [lastPick, setLastPick] = useState<{ qid: string; choice: string } | null>(null);
+  const onAnswered = useCallback((qid: string, choice: string) => setLastPick({ qid, choice }), []);
 
   const { setToken, clear } = session;
   const onJoined = useCallback(
@@ -136,6 +137,13 @@ export function PlayerApp({
     }
   }
 
+  // A new phase opens at its top: without this the lobby, a question or the standings opened
+  // part-way down whenever the screen before had been scrolled (e.g. down to the Join button).
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [screenKey]);
+  usePhoneGameMode(inGame);
+
   const myRow = profile ? leaderboard.find((p) => p.id === profile.id) : undefined;
   const score = myRow?.display_score ?? me?.score ?? (profile ? 0 : null);
 
@@ -149,7 +157,7 @@ export function PlayerApp({
           {inGame ? (
             <div
               key={screenKey}
-              className="mx-auto flex w-full max-w-[30rem] flex-1 flex-col px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-5"
+              className="mx-auto flex w-full max-w-[30rem] flex-1 flex-col px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-5 [@media(max-height:640px)]:px-4 [@media(max-height:640px)]:pb-[max(1rem,env(safe-area-inset-bottom))] [@media(max-height:640px)]:pt-3.5"
             >
               {body}
             </div>

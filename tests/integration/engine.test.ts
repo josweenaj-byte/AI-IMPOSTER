@@ -5,7 +5,7 @@ import { closeDb, getDb } from "@/lib/db/client";
 import { answer, question, questionImage } from "@/lib/db/schema";
 import * as engine from "@/lib/game/engine";
 import { leaderboardQuery, meQuery, publicStateQuery, runLive } from "@/lib/game/live";
-import { MAX_PLAYERS, pointsFor, normalizeSettings } from "@/lib/game/rules";
+import { pointsFor, normalizeSettings } from "@/lib/game/rules";
 import type { PublicStateRow } from "@/lib/game/types";
 import { HttpError } from "@/lib/http";
 
@@ -13,6 +13,7 @@ import {
   answersFor,
   cleanup,
   correctSlot,
+  created,
   expireAutoNext,
   expireQuestion,
   gameRow,
@@ -21,6 +22,7 @@ import {
   markSeen,
   players,
   scanForLeaks,
+  tinyImage,
   wrongSlot,
 } from "./helpers";
 
@@ -92,7 +94,8 @@ describe("full game", () => {
     let ps = await players(g.id);
     const byName = (n: string) => ps.find((p) => p.name === n)!;
     expect(byName("Ana")).toMatchObject({ score: 200, correct_count: 2, total_answered: 2, streak: 2 });
-    expect(byName("Ben")).toMatchObject({ score: 0, correct_count: 0, total_answered: 2, streak: 0 });
+    // Wrong answers cost what right ones earn: two misses in round 1 (100 each).
+    expect(byName("Ben")).toMatchObject({ score: -200, correct_count: 0, total_answered: 2, streak: 0 });
     expect(byName("Cy")).toMatchObject({ score: 0, total_answered: 0, streak: 0 });
 
     // Round 2: everyone answers -> fast advance reveals immediately. Heartbeats first: phones send
@@ -120,12 +123,13 @@ describe("full game", () => {
     expect((await gameRow(g.id)).phase).toBe("LEADERBOARD");
 
     ps = await players(g.id);
-    expect(byName("Ana").score).toBe(200);
-    expect(ps.find((p) => p.name === "Ben")!.score).toBe(150);
+    // Round 2 (150): Ana wrong -150, Ben right +150. Round 3 (200): only Cy, right.
+    expect(byName("Ana").score).toBe(50);
+    expect(ps.find((p) => p.name === "Ben")!.score).toBe(-50);
     expect(ps.find((p) => p.name === "Cy")!.score).toBe(350);
 
-    // Qualification (top 4 of 3 -> all); round 4 isn't current until the finale starts.
-    s = await engine.qualify(g.id, 4);
+    // Qualification (top 5 of 3 -> all); round 4 isn't current until the finale starts.
+    s = await engine.qualify(g.id, 5);
     expect(s.phase).toBe("QUALIFICATION");
     expect(s.current_round).toBe(3);
     expect((await players(g.id)).every((p) => p.qualified)).toBe(true);
@@ -303,17 +307,18 @@ describe("answers", () => {
   it("round 4: non-finalists can't answer", async () => {
     const g = await makeGame({ 4: 1 });
     const joined = [];
-    for (const n of ["P1", "P2", "P3", "P4", "P5"]) joined.push(await join(g.code, n));
+    for (const n of ["P1", "P2", "P3", "P4", "P5", "P6"]) joined.push(await join(g.code, n));
     await expectHttp(engine.startRound(g.id, 4), 409, "NO_FINALISTS");
-    await engine.qualify(g.id, 4);
+    await expectHttp(engine.qualify(g.id, 4), 400, "INVALID_COUNT"); // always the top 5
+    await engine.qualify(g.id, 5);
     const ps = await players(g.id);
-    expect(ps.filter((p) => p.qualified)).toHaveLength(4);
+    expect(ps.filter((p) => p.qualified)).toHaveLength(5);
     const out = ps.find((p) => !p.qualified)!;
-    expect(out.name).toBe("P5"); // all tied at 0 -> join order decides
+    expect(out.name).toBe("P6"); // all tied at 0 -> join order decides
     await engine.startRound(g.id, 4);
     const pub = (await runLive(publicStateQuery(g.id)))[0];
-    expect(pub.eligible_count).toBe(4);
-    expect(pub.player_count).toBe(5);
+    expect(pub.eligible_count).toBe(5);
+    expect(pub.player_count).toBe(6);
     await expectHttp(engine.submitAnswer(g.id, out.id, "AI"), 403, "NOT_FINALIST");
     const ok = await engine.submitAnswer(g.id, joined[0].player.id, "AI");
     expect(ok.duplicate).toBe(false);
@@ -341,13 +346,13 @@ describe("joining", () => {
     await expectHttp(join(g.code, "Maya", stranger.token), 409, "NAME_IN_USE");
   });
 
-  it(`caps a game at ${MAX_PLAYERS} players`, async () => {
+  it("has no player cap: a game with 120 players still takes one more", async () => {
     const g = await makeGame({});
     await getDb().execute(sql`
       INSERT INTO player (game_id, name, name_key, avatar)
-      SELECT ${g.id}, 'Bot ' || i, 'bot ' || i, 'sunny' FROM generate_series(1, ${MAX_PLAYERS - 1}::int) i`);
-    await join(g.code, "Last");
-    await expectHttp(join(g.code, "OneTooMany"), 409, "GAME_FULL");
+      SELECT ${g.id}, 'Bot ' || i, 'bot ' || i, 'sunny' FROM generate_series(1, 120) i`);
+    const late = await join(g.code, "Latecomer");
+    expect(late.player.name).toBe("Latecomer");
   });
 
   it("kicked players lose their token", async () => {
@@ -562,8 +567,8 @@ describe("counters on the game row", () => {
     await engine.startRound(g.id, 1);
     await engine.submitAnswer(g.id, a.player.id, await correctSlot(g.id));
     await engine.reveal(g.id);
-    await engine.qualify(g.id, 4);
-    await engine.qualify(g.id, 4); // before the finale: fine
+    await engine.qualify(g.id, 5);
+    await engine.qualify(g.id, 5); // before the finale: fine
     await engine.heartbeat(g.id, a.player.id);
     await engine.startRound(g.id, 4);
     await engine.submitAnswer(g.id, a.player.id, await correctSlot(g.id));
@@ -571,7 +576,7 @@ describe("counters on the game row", () => {
     const [played] = await players(g.id);
     expect(played.score).toBe(100);
     expect(played.finale_score).toBeGreaterThan(250);
-    await expectHttp(engine.qualify(g.id, 4), 409, "FINALE_PLAYED");
+    await expectHttp(engine.qualify(g.id, 5), 409, "FINALE_PLAYED");
     expect((await players(g.id))[0].finale_score).toBe(played.finale_score);
 
     // Replaying the finale takes exactly its stored points back off finale_score; score (which
@@ -597,5 +602,49 @@ describe("stale admin actions", () => {
     // Without `expect` actions still work (backwards compatible).
     await engine.returnToLobby(g.id);
     expect((await gameRow(g.id)).phase).toBe("LOBBY");
+  });
+});
+
+describe("several AI pictures and fair minus points", () => {
+
+  it("a round 3 question with two AI pictures scores each picture as an equal share", async () => {
+    const g = await engine.createGame({ name: `itest multi ${Date.now()}`, rehearsal: true });
+    created.add(g.id);
+    await engine.updateSettings(g.id, { fastAdvanceWhenAllAnswered: false });
+    const files = await Promise.all(Array.from({ length: 4 }, () => tinyImage()));
+    await engine.createQuestion(g.id, { round: 3, aiIndexes: [0, 2] }, files);
+    const exact = await join(g.code, "Exact");
+    const half = await join(g.code, "Half");
+    const off = await join(g.code, "Off");
+    const none = await join(g.code, "None");
+    await engine.startRound(g.id, 3);
+    const key = (await gameRow(g.id)).active_correct_slot!;
+    expect(key).toHaveLength(2);
+    const real = ["A", "B", "C", "D"].filter((s) => !key.includes(s));
+    await engine.submitAnswer(g.id, exact.player.id, key);
+    await engine.submitAnswer(g.id, half.player.id, key[0]);
+    await engine.submitAnswer(g.id, off.player.id, real.join(""));
+    await engine.submitAnswer(g.id, none.player.id, "");
+    await expectHttp(engine.submitAnswer(g.id, none.player.id, "AE"), 400, "INVALID_CHOICE");
+    const revealed = await engine.reveal(g.id);
+    expect(revealed.reveal?.correctSlot).toBe(key);
+    expect(revealed.reveal?.answers).toBe(4);
+    const ps = await players(g.id);
+    const score = (n: string) => ps.find((p) => p.name === n)!.score;
+    expect(score("Exact")).toBe(200);
+    expect(score("Half")).toBe(100);
+    expect(score("Off")).toBe(-200);
+    expect(score("None")).toBe(0);
+    expect(ps.find((p) => p.name === "Exact")!.correct_count).toBe(1);
+    expect(ps.find((p) => p.name === "Half")!.correct_count).toBe(0);
+  });
+
+  it("a question may have no AI picture at all", async () => {
+    const g = await engine.createGame({ name: `itest none ${Date.now()}`, rehearsal: true });
+    created.add(g.id);
+    const files = await Promise.all(Array.from({ length: 2 }, () => tinyImage()));
+    await engine.createQuestion(g.id, { round: 2, aiIndexes: [] }, files);
+    await engine.startRound(g.id, 2);
+    expect((await gameRow(g.id)).active_correct_slot).toBe("");
   });
 });

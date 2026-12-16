@@ -66,7 +66,7 @@ export type QuestionRow = {
   images: { id: string; position: number; is_ai: boolean }[];
 };
 export type Settings = {
-  finalistCount?: 4 | 5;
+  finalistCount?: 5;
   roundTimers?: Partial<Record<"1" | "2" | "3" | "4", number>>;
   roundPoints?: Partial<Record<"1" | "2" | "3" | "4", number>>;
   speedBonusMax?: Partial<Record<"1" | "2" | "3" | "4", number>>;

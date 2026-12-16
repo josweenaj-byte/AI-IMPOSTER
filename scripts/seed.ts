@@ -1,5 +1,7 @@
 /**
  * Seeds the admin user from ADMIN_USERNAME / ADMIN_PASSWORD (stored only as a bcrypt hash).
+ * The password must be a number PIN of ADMIN_PIN_LENGTH digits: the login page types it into
+ * that many boxes, so anything else could never be entered there.
  * Re-running updates the password. Demo game seeding is added by `seedDemoGame` (scripts/demo.ts)
  * once the engine exists.
  *
@@ -19,6 +21,10 @@ async function main() {
   const username = process.env.ADMIN_USERNAME;
   const password = process.env.ADMIN_PASSWORD;
   if (!username || !password) throw new Error("Set ADMIN_USERNAME and ADMIN_PASSWORD");
+  const { ADMIN_PIN_LENGTH, isAdminPin } = await import("../src/lib/auth/pin");
+  if (!isAdminPin(password)) {
+    throw new Error(`ADMIN_PASSWORD must be exactly ${ADMIN_PIN_LENGTH} digits (the login page takes a PIN)`);
+  }
 
   const pool = new Pool({ connectionString: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL });
   const db = drizzle(pool, { schema });

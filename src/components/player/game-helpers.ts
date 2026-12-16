@@ -29,7 +29,10 @@ export function questionNumber(state: PublicStateRow): { n: number; total: numbe
 export function choiceName(choice: Slot | string): string {
   if (choice === "AI") return "AI";
   if (choice === "HUMAN") return "Human";
-  return choice;
+  // A set of pictures marked AI: "" none, "AC" → "A and C", "ABD" → "A, B and D".
+  if (choice === "") return "None";
+  const l = choice.split("");
+  return l.length === 1 ? l[0] : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
 }
 
 export function ordinal(n: number): string {

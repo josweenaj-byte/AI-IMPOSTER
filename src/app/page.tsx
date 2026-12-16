@@ -1,7 +1,11 @@
+import type { Viewport } from "next";
 import { redirect } from "next/navigation";
 import { HomeJoin } from "@/components/player/HomeJoin";
 import { normalizeGameCode } from "@/lib/game/codes";
 import { getGameByCode } from "@/lib/game/engine";
+
+// The phone's status bar matches the blue ground.
+export const viewport: Viewport = { themeColor: "#1a4ff1" };
 
 /**
  * The front door. `/?code=XXXXXX` (from the QR on the big screen, or this page's own form) goes

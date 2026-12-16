@@ -1,17 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Field } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { deleteGame, updateGame } from "@/lib/client/api";
 import { DEFAULT_SETTINGS } from "@/lib/game/rules";
-import { ROUNDS, type GameSettings, type PerRound } from "@/lib/game/types";
+import { FINALIST_COUNT, ROUNDS, type GameSettings, type PerRound, type Round } from "@/lib/game/types";
 import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
-import { SectionHead, Segmented, Toggle, ToolButton } from "./controls";
+import { SectionHead, Toggle, ToolButton } from "./controls";
 import { ROUND_META } from "./format";
 import { useGameConsole } from "./game-console";
 import { errorMessage, useAction } from "./use-action";
@@ -21,7 +21,7 @@ type R = keyof PerRound<number>;
 
 /** Form state: numbers as typed text so a field can be empty mid-edit. */
 type Form = {
-  finalistCount: 4 | 5;
+  finalistCount: GameSettings["finalistCount"];
   roundTimers: PerRound<string>;
   roundPoints: PerRound<string>;
   speedBonusMax: PerRound<string>;
@@ -41,6 +41,28 @@ const LIMITS: Record<PerRoundKey | "autoAdvanceDelaySec", { min: number; max: nu
 };
 
 const KEYS: R[] = ["1", "2", "3", "4"];
+
+/** The three per-round rules: the table's rows on wide screens, each round's fields on phones. */
+const RULE_ROWS = [
+  ["roundTimers", "Timer", "Seconds to answer, 5–120"],
+  ["roundPoints", "Points", "For a right answer, 10 or more"],
+  ["speedBonusMax", "Speed bonus", "Most extra points for an instant answer; shrinks to 0 at the buzzer"],
+] as const;
+
+/** How points are won and lost, shown under the Points rule. */
+const POINTS_NOTE =
+  "A wrong answer costs what a right one earns. On multi-picture questions each picture counts for an equal share, so random guessing averages zero. Totals can go below zero.";
+
+/** Below 48rem the per-round table would scroll sideways, so phones get one card per round. */
+const NARROW = "(max-width: 47.99rem)";
+function subscribeNarrow(cb: () => void) {
+  const mq = window.matchMedia(NARROW);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+function useNarrow() {
+  return useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => false);
+}
 const perRoundText = (p: PerRound<number>): PerRound<string> => ({ "1": String(p["1"]), "2": String(p["2"]), "3": String(p["3"]), "4": String(p["4"]) });
 
 function toForm(s: GameSettings): Form {
@@ -97,6 +119,7 @@ export function SettingsTab() {
   const { game } = useGameConsole();
   const saved = game.settings;
   const [form, setForm] = useState<Form>(() => toForm(saved));
+  const narrow = useNarrow();
   const [base, setBase] = useState<GameSettings>(saved);
   const { run, pending } = useAction();
 
@@ -126,7 +149,7 @@ export function SettingsTab() {
   };
 
   return (
-    <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <form onSubmit={save} noValidate className="flex min-w-0 flex-col gap-8" aria-labelledby="settings-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionHead as="h2" title={<span id="settings-title">Game rules</span>} />
@@ -142,7 +165,36 @@ export function SettingsTab() {
           </ToolButton>
         </div>
 
-        <fieldset className={cn(adminCard, "overflow-x-auto")}>
+        {narrow ? (
+          <fieldset className="flex min-w-0 flex-col gap-3">
+            <legend className="sr-only">Per round</legend>
+            {KEYS.map((r) => (
+              <div key={r} className={cn(adminCard, "rounded-[22px] p-4")}>
+                <p className="flex items-baseline gap-2">
+                  <span className="font-pixel text-[0.8125rem] uppercase leading-none text-ink/60">Round {r}</span>
+                  <span className="text-[0.9375rem] font-semibold text-ink">{ROUND_META[Number(r) as Round].name}</span>
+                </p>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {RULE_ROWS.map(([key, label]) => (
+                    <div key={key} className="min-w-0">
+                      <p className="mb-1.5 text-[0.75rem] font-medium text-ink/70">{label}</p>
+                      <NumberCell
+                        label={`${label}, round ${r}`}
+                        value={form[key][r]}
+                        unit={LIMITS[key].unit}
+                        error={errors[`${key}.${r}`]}
+                        changed={form[key][r] !== String(base[key][r])}
+                        onChange={(v) => setRound(key, r, v)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <p className="px-1 text-[0.75rem] font-light leading-snug text-ink/60">Points: {POINTS_NOTE}</p>
+          </fieldset>
+        ) : (
+        <fieldset className={cn(adminCard, "min-w-0")}>
           <legend className="sr-only">Per round</legend>
           <table className="w-full min-w-[40rem] border-collapse text-left">
             <thead>
@@ -159,17 +211,14 @@ export function SettingsTab() {
               </tr>
             </thead>
             <tbody>
-              {(
-                [
-                  ["roundTimers", "Timer", "Seconds to answer, 5–120"],
-                  ["roundPoints", "Points", "For a right answer, 10 or more"],
-                  ["speedBonusMax", "Speed bonus", "Most extra points for an instant answer; shrinks to 0 at the buzzer"],
-                ] as const
-              ).map(([key, label, help]) => (
+              {RULE_ROWS.map(([key, label, help]) => (
                 <tr key={key} className="border-t border-line">
                   <th scope="row" className="py-4 pl-6 pr-3 align-top font-normal">
                     <span className="block text-[0.9375rem] font-medium">{label}</span>
                     <span className="mt-0.5 block text-[0.75rem] font-light leading-snug text-ink/60">{help}</span>
+                    {key === "roundPoints" && (
+                      <span className="mt-1.5 block text-[0.75rem] font-light leading-snug text-ink/60">{POINTS_NOTE}</span>
+                    )}
                   </th>
                   {KEYS.map((r) => (
                     <td key={r} className="px-2 py-4 align-top">
@@ -188,6 +237,7 @@ export function SettingsTab() {
             </tbody>
           </table>
         </fieldset>
+        )}
 
         <div className="grid gap-4 lg:grid-cols-2">
           <fieldset className={cn(adminCard, "flex flex-col gap-5 p-6 sm:p-6")}>
@@ -197,17 +247,9 @@ export function SettingsTab() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-[0.9375rem] font-medium">Finalists</p>
-                <p className="mt-1 text-[0.8125rem] font-light text-ink/65">How many go through to round 4.</p>
+                <p className="mt-1 text-[0.8125rem] font-light text-ink/65">The top teams by score go through to round 4.</p>
               </div>
-              <Segmented
-                label="Finalists"
-                value={form.finalistCount}
-                onChange={(v) => setForm((f) => ({ ...f, finalistCount: v }))}
-                options={[
-                  { value: 4, label: "4" },
-                  { value: 5, label: "5" },
-                ]}
-              />
+              <p className="shrink-0 text-[0.9375rem] font-semibold tabular-nums">Top {FINALIST_COUNT}</p>
             </div>
             <Toggle
               checked={form.finaleResetScores}

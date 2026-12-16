@@ -54,16 +54,16 @@ test("a wrong code gets a friendly error, with the code kept", async ({ page }) 
   await expect(page.getByText(/No game with code ZZZZ99/)).toBeVisible();
   await expect(page.getByLabel("Game code")).toHaveValue("ZZZZ99");
 
-  const res = await page.goto("/play/ZZZZ99");
-  expect(res?.status()).toBe(404);
-  await expect(page.getByRole("heading", { name: /No game with that code/i })).toBeVisible();
-  await page.getByRole("link", { name: /Enter the code again/ }).click();
+  // A /play link to a game that doesn't exist lands on the same join card, error and code in place.
+  await page.goto("/play/zzzz99");
   await expect(page).toHaveURL(/\/\?code=ZZZZ99$/);
+  await expect(page.getByText(/No game with code ZZZZ99/)).toBeVisible();
+  await expect(page.getByLabel("Game code")).toHaveValue("ZZZZ99");
 });
 
 test("join from the home page, and a reload keeps the profile", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Spot the imposter/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Find the imposter image/i })).toBeVisible();
   await page.getByLabel("Game code").fill(code.toLowerCase());
   await page.getByRole("button", { name: /^Join/ }).click();
   await expect(page).toHaveURL(new RegExp(`/play/${code}$`));

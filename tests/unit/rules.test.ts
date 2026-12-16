@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   cleanName,
   DEFAULT_SETTINGS,
+  canonicalPicks,
+  isAiSlot,
   isAnswerOpen,
+  pickShare,
+  picksOf,
+  scoreAnswer,
+  mainGameOf,
   nameKey,
   normalizeSettings,
   pointsFor,
@@ -98,8 +104,8 @@ describe("shuffleSlots", () => {
     for (let i = 0; i < 200; i++) seen.add(shuffleSlots(imgs, (n) => Math.floor(Math.random() * n)).correctSlot);
     expect(seen).toEqual(new Set(["A", "B", "C", "D"]));
   });
-  it("throws when no image is marked AI", () => {
-    expect(() => shuffleSlots([{ id: "x", is_ai: false }], () => 0)).toThrow();
+  it("allows a question with no AI image (an empty answer set)", () => {
+    expect(shuffleSlots([{ id: "x", is_ai: false }], () => 0).correctSlot).toBe("");
   });
 });
 
@@ -129,7 +135,8 @@ describe("normalizeSettings", () => {
     expect(s.roundPoints["2"]).toBe(10);
     expect(s.autoAdvanceDelaySec).toBe(15);
     expect(s.mirrorImagesToPlayers).toBe(false);
-    expect(normalizeSettings({ finalistCount: 4 }).finalistCount).toBe(4);
+    // Always the top 5, even for a game saved with 4 before it was fixed.
+    expect(normalizeSettings({ finalistCount: 4 }).finalistCount).toBe(5);
   });
   it("keeps the auto-advance reveal up for at least 1 s (0 used to skip the reveal)", () => {
     expect(normalizeSettings({ autoAdvanceDelaySec: 0 }).autoAdvanceDelaySec).toBe(1);
@@ -167,5 +174,111 @@ describe("names", () => {
     expect(nameKey("Anna")).not.toBe(key);
     // Display names lose bidi controls and zero-width spaces too.
     expect(cleanName("\u202EAna\u200B")).toBe("Ana");
+  });
+});
+
+describe("mainGameOf", () => {
+  it("picks the newest real event over newer rehearsals", () => {
+    const games = [
+      { id: "r2", rehearsal: true },
+      { id: "e1", rehearsal: false },
+      { id: "r1", rehearsal: true },
+    ];
+    expect(mainGameOf(games)?.id).toBe("e1");
+  });
+  it("falls back to the newest game when every game is a rehearsal", () => {
+    expect(mainGameOf([{ id: "r2", rehearsal: true }, { id: "r1", rehearsal: true }])?.id).toBe("r2");
+  });
+  it("is null with no games", () => {
+    expect(mainGameOf([])).toBeNull();
+  });
+});
+
+describe("several AI images: picks and fair scoring", () => {
+  const settings = normalizeSettings({
+    roundPoints: { "1": 100, "2": 100, "3": 100, "4": 100 },
+    speedBonusMax: { "1": 50, "2": 50, "3": 50, "4": 50 },
+  });
+  // Answered at the buzzer: no speed bonus, so the share is easy to read.
+  const late = { responseMs: 20_000, durationMs: 20_000, settings };
+  const pick = (correct: string, choice: string, optionCount = 4) =>
+    scoreAnswer({ round: 3, type: "pick_ai", choice, correct, optionCount, ...late });
+
+  it("canonicalises picks and refuses anything else", () => {
+    expect(canonicalPicks("CA")).toBe("AC");
+    expect(canonicalPicks("")).toBe("");
+    expect(canonicalPicks("AA")).toBeNull();
+    expect(canonicalPicks("AE")).toBeNull();
+    expect(canonicalPicks("AI")).toBeNull();
+    expect(picksOf("BD")).toEqual(["B", "D"]);
+    expect(isAiSlot("AC", "C")).toBe(true);
+    expect(isAiSlot("AC", "B")).toBe(false);
+  });
+
+  it("scores the design's worked examples", () => {
+    expect(pick("B", "B")).toEqual({ points: 100, exact: true });
+    expect(pick("B", "BC")).toEqual({ points: 67, exact: false });
+    expect(pick("B", "C")).toEqual({ points: -33, exact: false });
+    expect(pick("AD", "A")).toEqual({ points: 50, exact: false });
+    expect(pick("AD", "ABCD")).toEqual({ points: 0, exact: false });
+    expect(pick("AD", "")).toEqual({ points: 0, exact: false });
+    expect(pick("", "")).toEqual({ points: 100, exact: true });
+    expect(pick("", "C")).toEqual({ points: 50, exact: false });
+    expect(pick("", "ABCD")).toEqual({ points: -100, exact: false });
+    expect(pick("ABCD", "")).toEqual({ points: -100, exact: false });
+    expect(pick("ABCD", "ABCD")).toEqual({ points: 100, exact: true });
+  });
+
+  it("adds the speed bonus only to an exactly right answer", () => {
+    const fast = { responseMs: 0, durationMs: 20_000, settings };
+    expect(scoreAnswer({ round: 2, type: "pick_ai", choice: "A", correct: "A", optionCount: 2, ...fast }).points).toBe(150);
+    expect(scoreAnswer({ round: 3, type: "pick_ai", choice: "AB", correct: "A", optionCount: 4, ...fast }).points).toBe(67);
+  });
+
+  it("a single image: right is +points, wrong is minus the same", () => {
+    const one = (choice: string, correct: string) => scoreAnswer({ round: 1, type: "binary", choice, correct, optionCount: 2, ...late });
+    expect(one("AI", "AI")).toEqual({ points: 100, exact: true });
+    expect(one("HUMAN", "AI")).toEqual({ points: -100, exact: false });
+    expect(one("HUMAN", "HUMAN")).toEqual({ points: 100, exact: true });
+  });
+
+  it("random guessing averages 0 for every mix of AI and real images", () => {
+    for (const n of [2, 4]) {
+      for (let ai = 0; ai <= n; ai++) {
+        // Every subset is equally likely when each image is a coin flip.
+        let total = 0;
+        for (let mask = 0; mask < 1 << n; mask++) {
+          let caught = 0;
+          let flagged = 0;
+          for (let i = 0; i < n; i++) if (mask & (1 << i)) (i < ai ? caught++ : flagged++);
+          total += pickShare({ n, ai, caught, flagged });
+        }
+        expect(total / (1 << n), `n=${n} ai=${ai}`).toBeCloseTo(0, 10);
+      }
+    }
+  });
+
+  it("stays within -points..+points", () => {
+    for (const correct of ["", "A", "AC", "ABD", "ABCD"]) {
+      for (const choice of ["", "A", "B", "AC", "BD", "ABC", "ABCD"]) {
+        const { points } = pick(correct, choice);
+        expect(points).toBeGreaterThanOrEqual(-100);
+        expect(points).toBeLessThanOrEqual(100);
+      }
+    }
+  });
+
+  it("shuffleSlots marks every AI image's slot, or none", () => {
+    const imgs = [
+      { id: "a", is_ai: true },
+      { id: "b", is_ai: false },
+      { id: "c", is_ai: true },
+      { id: "d", is_ai: false },
+    ];
+    const keep = shuffleSlots(imgs, (max) => max - 1);
+    const aiIds = new Set(["a", "c"]);
+    expect(picksOf(keep.correctSlot).map((s) => keep.slots.find((x) => x.slot === s)!.imageId).every((id) => aiIds.has(id))).toBe(true);
+    expect(keep.correctSlot).toHaveLength(2);
+    expect(shuffleSlots(imgs.map((i) => ({ ...i, is_ai: false })), () => 0).correctSlot).toBe("");
   });
 });

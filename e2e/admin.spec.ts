@@ -1,10 +1,12 @@
 import { deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { ADMIN_PIN_LENGTH } from "../src/lib/auth/pin";
 
 /**
- * Host console smoke, through the UI only: signed-out redirect, wrong password, sign in, create a
- * rehearsal game, upload a round 1 question, start the round, reveal, a stale press refused, delete
- * the game.
+ * Host console smoke: signed-out redirect, wrong password, sign in (landing on the one game's
+ * console, or the setup card when there is none), then on a fresh rehearsal game (made through the
+ * API, as the console runs one game and an existing one hides the setup card) upload a round 1
+ * question, start the round, reveal, a stale press refused, delete the game.
  *
  *   E2E_PORT=3101 npx playwright test e2e/admin.spec.ts --project=desktop
  *
@@ -88,28 +90,31 @@ test("signed out, /admin redirects to the login page", async () => {
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 });
 
-test("a wrong password shows an inline error", async () => {
+test("a short PIN is flagged on the field; a wrong one shows an inline error", async () => {
   await page.getByLabel("Username").fill(ADMIN.username);
-  await page.getByLabel("Password", { exact: true }).fill("not-the-password");
+  const pin = page.getByLabel("Password", { exact: true });
+  await pin.fill("12");
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText(`Enter all ${ADMIN_PIN_LENGTH} digits.`)).toBeVisible();
+  // Filling the last box signs in on its own. Every digit shifted by one is never the real PIN.
+  await pin.fill(ADMIN.password.replace(/\d/g, (d) => String((Number(d) + 1) % 10)));
   await expect(page.getByRole("alert").filter({ hasText: "Wrong username or password." })).toBeVisible();
-  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+  await expect(pin).toHaveValue("");
 });
 
-test("signs in and lands on the games list", async () => {
+test("signs in and lands on the game's console (or the setup card when there is no game)", async () => {
+  // The last digit signs in; no button press.
   await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("heading", { name: /Your games/ })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Game sections" }).or(page.getByRole("heading", { name: "Set up the game" }))).toBeVisible();
+  await expect(page.getByRole("button", { name: /Account menu/ })).toBeVisible();
 });
 
-test("creates a rehearsal game", async () => {
-  await page.getByLabel("Name").fill(GAME_NAME);
-  await page.getByRole("switch", { name: /Rehearsal/ }).click();
-  await page.getByRole("button", { name: "Create game" }).click();
-  await expect(page).toHaveURL(/\/admin\/games\/[0-9a-f-]{36}\/questions/);
-  gameId = page.url().match(/games\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(gameId).not.toBe("");
+test("opens a fresh rehearsal game's questions", async () => {
+  await page.context().request.post("/api/admin/login", { data: ADMIN });
+  const res = await page.context().request.post("/api/admin/games", { data: { name: GAME_NAME, rehearsal: true } });
+  expect(res.ok()).toBe(true);
+  gameId = ((await res.json()) as { game: { id: string } }).game.id;
+  await page.goto(`/admin/games/${gameId}/questions`);
   await expect(page.getByRole("heading", { level: 1, name: GAME_NAME })).toBeVisible();
 });
 
@@ -126,7 +131,7 @@ test("uploads a round 1 question", async () => {
   await expect(add).toBeEnabled();
   await add.click();
   await expect(page.getByText("Question added to round 1")).toBeVisible();
-  await expect(page.getByText("1 question", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete question 1" })).toBeVisible();
 });
 
 test("starts round 1 and reveals the answer", async () => {
@@ -176,8 +181,9 @@ test("deletes the game", async () => {
   await expect(dialog).toBeVisible();
   deleting = true;
   await dialog.getByRole("button", { name: "Delete game" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("link", { name: GAME_NAME })).toHaveCount(0);
+  // Back to /admin, which opens whatever game is left (or the setup card), never the deleted one.
+  await expect(page).not.toHaveURL(new RegExp(gameId));
+  await expect(page.getByRole("heading", { level: 1, name: GAME_NAME })).toHaveCount(0);
   gameId = "";
   expect(errors, errors.join("\n")).toEqual([]);
 });

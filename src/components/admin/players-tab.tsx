@@ -5,7 +5,6 @@ import { UserX } from "lucide-react";
 import { Avatar, PixelNumber } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { adminAction } from "@/lib/client/api";
-import { MAX_PLAYERS } from "@/lib/game/rules";
 import type { RankedRow } from "@/lib/game/types";
 import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -33,7 +32,6 @@ export function PlayersTab() {
         <dl className="flex gap-8">
           <Stat label="Online" value={online} />
           <Stat label="Finalists" value={finalists} />
-          <Stat label="Max" value={MAX_PLAYERS} muted />
         </dl>
       </div>
 

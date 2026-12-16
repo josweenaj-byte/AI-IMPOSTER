@@ -4,12 +4,13 @@ import { gameFromId, type IdParams } from "@/lib/api/guards";
 import { requireAdmin } from "@/lib/auth/admin";
 import { deleteGame, updateGame, updateSettings } from "@/lib/game/engine";
 import { adminGameQuery, runLive } from "@/lib/game/live";
+import { FINALIST_COUNT } from "@/lib/game/types";
 import { handle, json, parseJson } from "@/lib/http";
 
 const perRound = z.object({ "1": z.number(), "2": z.number(), "3": z.number(), "4": z.number() }).partial();
 const settingsBody = z
   .object({
-    finalistCount: z.union([z.literal(4), z.literal(5)]),
+    finalistCount: z.literal(FINALIST_COUNT),
     roundTimers: perRound,
     roundPoints: perRound,
     speedBonusMax: perRound,

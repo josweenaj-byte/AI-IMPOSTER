@@ -30,7 +30,7 @@ export function PixelNumber({
   ...rest
 }: {
   value: number | string;
-  /** Left-pad with zeros to this many digits ("07"). Numbers only. */
+  /** Left-pad with zeros to this many digits ("07", "−07"). Numbers only. */
   pad?: number;
   size?: PixelSize;
   /** Tween numeric changes (600 ms, expo out). */
@@ -44,9 +44,12 @@ export function PixelNumber({
   /** The number currently on screen, so an interrupted tween continues from where it is. */
   const shown = useRef<number | null>(null);
 
+  // Negatives get a true minus sign ("−40"), outside the zero padding ("−07", not "0-7").
   const fmt = (n: number) => {
-    const base = format ? format(n) : String(Math.round(n));
-    return pad && !format ? base.padStart(pad, "0") : base;
+    if (format) return format(n);
+    const r = Math.round(n);
+    const digits = String(Math.abs(r));
+    return `${r < 0 ? "\u2212" : ""}${pad ? digits.padStart(pad, "0") : digits}`;
   };
   const text = typeof value === "number" ? fmt(value) : value;
 

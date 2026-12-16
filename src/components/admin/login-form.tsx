@@ -2,42 +2,53 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CircleAlert, Eye, EyeOff } from "lucide-react";
-import { Button, Field } from "@/components/ui";
+import { CircleAlert, Eye, EyeOff, UserRound } from "lucide-react";
+import { Button, Field, PinInput } from "@/components/ui";
+import { ADMIN_PIN_LENGTH } from "@/lib/auth/pin";
 import { adminLogin, ApiError } from "@/lib/client/api";
 
+type FieldErrors = { username?: string; pin?: string };
+
 /**
- * Username + password. Errors stay inline above the button (wrong credentials, too many attempts,
- * no connection) and the password is cleared and refocused after a wrong try. On success the
- * console loads at `next` (always an /admin path).
+ * Username, then the password as a row of PIN boxes. Filling the last box signs in on its own
+ * (the button is there too). Missing input is flagged on its own field; what the server says
+ * (wrong PIN, too many attempts, no connection) shows above the button. After a wrong try the
+ * boxes shake, clear and take focus again. On success the console loads at `next` (always an
+ * /admin path).
  */
 export function LoginForm({ next }: { next: string }) {
   const router = useRouter();
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
   const [show, setShow] = useState(false);
   const [pending, setPending] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<{ message: string; locked: boolean } | null>(null);
-  const passwordRef = useRef<HTMLInputElement>(null);
+  const [shake, setShake] = useState(0);
+  const pendingRef = useRef(false);
+  const pinRef = useRef<HTMLInputElement>(null);
   const userRef = useRef<HTMLInputElement>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    if (!username.trim()) {
-      setError({ message: "Enter the username.", locked: false });
+  const signIn = async (pinValue: string) => {
+    // A ref, not state: the auto-submit on the last digit and a press of Enter can land together.
+    if (pendingRef.current) return;
+    const name = username.trim();
+    if (!name) {
+      setFieldErrors({ username: "Enter the username." });
       userRef.current?.focus();
       return;
     }
-    if (!password) {
-      setError({ message: "Enter the password.", locked: false });
-      passwordRef.current?.focus();
+    if (pinValue.length < ADMIN_PIN_LENGTH) {
+      setFieldErrors({ pin: pinValue ? `Enter all ${ADMIN_PIN_LENGTH} digits.` : "Enter the password." });
+      pinRef.current?.focus();
       return;
     }
+    pendingRef.current = true;
     setPending(true);
+    setFieldErrors({});
     setError(null);
     try {
-      await adminLogin(username.trim(), password);
+      await adminLogin(name, pinValue);
       router.replace(next);
       router.refresh();
     } catch (err) {
@@ -46,17 +57,27 @@ export function LoginForm({ next }: { next: string }) {
         setError({ message: "Too many attempts. Wait 10 minutes, then try again.", locked: true });
       } else if (apiErr?.status === 401) {
         setError({ message: "Wrong username or password.", locked: false });
-        setPassword("");
-        requestAnimationFrame(() => passwordRef.current?.focus());
+        setPin("");
+        setShake((n) => n + 1);
       } else {
         setError({ message: apiErr?.message ?? "Couldn't sign in. Try again.", locked: false });
       }
+      pendingRef.current = false;
       setPending(false);
+      // Back to the boxes once they are enabled again.
+      requestAnimationFrame(() => pinRef.current?.focus());
     }
   };
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void signIn(pin);
+      }}
+      noValidate
+      className="flex flex-col gap-5"
+    >
       <Field
         ref={userRef}
         label="Username"
@@ -65,29 +86,50 @@ export function LoginForm({ next }: { next: string }) {
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
+        enterKeyHint="next"
         autoFocus
+        leading={<UserRound className="size-[18px]" strokeWidth={2} />}
         value={username}
-        onChange={(e) => setUsername(e.target.value)}
+        error={fieldErrors.username}
+        onChange={(e) => {
+          setUsername(e.target.value);
+          if (fieldErrors.username) setFieldErrors((f) => ({ ...f, username: undefined }));
+        }}
+        onKeyDown={(e) => {
+          // Enter in the username goes on to the PIN boxes while they are still empty.
+          if (e.key === "Enter" && username.trim() && pin.length < ADMIN_PIN_LENGTH) {
+            e.preventDefault();
+            pinRef.current?.focus();
+          }
+        }}
         disabled={pending}
       />
-      <Field
-        ref={passwordRef}
+      <PinInput
+        ref={pinRef}
         label="Password"
         name="password"
-        type={show ? "text" : "password"}
-        autoComplete="current-password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
+        length={ADMIN_PIN_LENGTH}
+        value={pin}
+        onChange={(v) => {
+          setPin(v);
+          if (fieldErrors.pin) setFieldErrors((f) => ({ ...f, pin: undefined }));
+        }}
+        onComplete={(v: string) => void signIn(v)}
+        revealed={show}
+        shake={shake}
+        error={fieldErrors.pin}
+        hint={fieldErrors.pin ? undefined : `${ADMIN_PIN_LENGTH} digits. Signs in when the last one is in.`}
         disabled={pending}
-        trailing={
+        labelAction={
           <button
             type="button"
             onClick={() => setShow((s) => !s)}
             aria-label={show ? "Hide password" : "Show password"}
             aria-pressed={show}
-            className="grid size-10 place-items-center rounded-full text-ink/60 transition-colors hover:bg-paper-dim hover:text-ink focus-visible:outline-2"
+            className="-my-2 -mr-2 inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] font-medium text-ink/65 transition-colors hover:bg-paper-dim hover:text-ink focus-visible:outline-2"
           >
-            {show ? <EyeOff aria-hidden className="size-[18px]" /> : <Eye aria-hidden className="size-[18px]" />}
+            {show ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
+            {show ? "Hide" : "Show"}
           </button>
         }
       />

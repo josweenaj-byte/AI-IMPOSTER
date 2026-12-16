@@ -16,7 +16,6 @@ import {
   answerApi,
   createGame,
   deleteGames,
-  demoGameId,
   gameState,
   joinApi,
   ok,
@@ -52,7 +51,7 @@ let anon: APIRequestContext; // the two API-only players
 let stageCtx: BrowserContext;
 let stage: Page;
 const phones: Record<"Ana" | "Ben" | "Cai", { ctx: BrowserContext; page: Page }> = {} as never;
-const apiPlayers: Record<"Dee" | "Eli", { token: string; id: string }> = {} as never;
+const apiPlayers: Record<"Dee" | "Eli" | "Fay", { token: string; id: string }> = {} as never;
 const games: string[] = [];
 let gameId = "";
 let code = "";
@@ -142,20 +141,16 @@ test("the host signs in and creates a rehearsal game from DEMO01's questions", a
   await admin.goto("/admin");
   await expect(admin).toHaveURL(/\/admin\/login/);
   await admin.getByLabel("Username").fill(username);
+  // The last digit signs in on its own; no button press.
   await admin.getByLabel("Password", { exact: true }).fill(password);
-  await admin.getByRole("button", { name: "Sign in" }).click();
-  await expect(admin.getByRole("heading", { name: /Your games/ })).toBeVisible(WAIT);
+  await expect(admin.getByRole("navigation", { name: "Game sections" }).or(admin.getByRole("heading", { name: "Set up the game" }))).toBeVisible(WAIT);
 
-  const demoId = await demoGameId(api);
+  // The console runs one game, so the rehearsal is made through the API, then opened in the console.
   const name = `qa full game ${Date.now()}`;
-  await admin.getByLabel("Name").fill(name);
-  await admin.getByRole("switch", { name: /Rehearsal/ }).click();
-  await admin.getByLabel("Copy questions from").selectOption(demoId);
-  await admin.getByRole("button", { name: "Create game" }).click();
-  // With questions copied the console opens on the Live tab.
-  await expect(admin).toHaveURL(/\/admin\/games\/[0-9a-f-]{36}$/, WAIT);
-  gameId = admin.url().match(/games\/([0-9a-f-]{36})/)![1];
+  const g = await createGame(api, { name, copyDemo: true });
+  gameId = g.id;
   games.push(gameId);
+  await admin.goto(`/admin/games/${gameId}`);
   code = (await adminGame(api, gameId)).code;
 
   // One question per round keeps the run short; long timers and no fast-advance so each step holds.
@@ -170,7 +165,7 @@ test("the host signs in and creates a rehearsal game from DEMO01's questions", a
   await expect(admin.getByLabel("0 of 1 played")).toHaveCount(4, WAIT);
 });
 
-test("three phones join and the stage lobby shows everyone", async () => {
+test("three phones and three API players join and the stage lobby shows everyone", async () => {
   await stage.goto(`/screen/${code}`);
   await expect(stage.getByLabel(`Game code ${code}`)).toBeVisible(WAIT);
 
@@ -187,14 +182,14 @@ test("three phones join and the stage lobby shows everyone", async () => {
     await page.getByRole("button", { name: /Join the game/ }).click();
     await expect(page.getByRole("heading", { name: /You're in the game/i })).toBeVisible(WAIT);
   }
-  for (const name of ["Dee", "Eli"] as const) {
+  for (const name of ["Dee", "Eli", "Fay"] as const) {
     const res = await joinApi(anon, code, name, name === "Dee" ? "reef" : "gull");
     apiPlayers[name] = { token: res.token, id: res.player.id };
   }
 
   const lobby = stage.getByRole("list", { name: "Players in the game" });
-  for (const name of ["Ana", "Ben", "Cai", "Dee", "Eli"]) await expect(lobby.getByText(name, { exact: true })).toBeVisible(WAIT);
-  await expect(phones.Ana.page.getByRole("list", { name: "Other players" }).getByRole("listitem")).toHaveCount(4, WAIT);
+  for (const name of ["Ana", "Ben", "Cai", "Dee", "Eli", "Fay"]) await expect(lobby.getByText(name, { exact: true })).toBeVisible(WAIT);
+  await expect(phones.Ana.page.getByRole("list", { name: "Other players" }).getByRole("listitem")).toHaveCount(5, WAIT);
 });
 
 test("round 1: the question reaches every phone and the stage; right, wrong and no answer reveal correctly", async () => {
@@ -261,7 +256,8 @@ test("round 2 (pick the AI): letters on phones, two pictures on stage, the right
   await phones.Cai.page.getByRole("button", { name: `${wrong} is the AI` }).click();
   for (const name of ["Ana", "Ben", "Cai"] as const) await expect(lockedIn(phones[name].page)).toBeVisible(WAIT);
   await ok(await answerApi(anon, code, apiPlayers.Eli.token, right));
-  await answered(4);
+  await ok(await answerApi(anon, code, apiPlayers.Fay.token, right));
+  await answered(5);
 
   await reveal();
   await expect(stage.locator(`[data-slot="${right}"]`)).toHaveAttribute("data-correct", "true", WAIT);
@@ -274,23 +270,24 @@ test("round 2 (pick the AI): letters on phones, two pictures on stage, the right
   expect(b.Ben.score).toBe(POINTS["2"]);
   expect(b.Eli.score).toBe(POINTS["2"]);
   expect(b.Dee.score).toBe(POINTS["1"]);
+  expect(b.Fay.score).toBe(POINTS["2"]);
   expect(b.Cai.score).toBe(0);
 });
 
-test("qualify the top 4: finalists celebrate, Cai watches from the stands", async () => {
-  await admin.getByRole("radiogroup", { name: "Finalists" }).getByRole("radio", { name: "Top 4" }).click();
-  const qualify = admin.getByRole("button", { name: /^Qualify top 4/ });
+test("qualify the top 5: finalists celebrate, Cai watches from the stands", async () => {
+  await expect(admin.getByRole("radiogroup", { name: "Finalists" })).toHaveCount(0);
+  const qualify = admin.getByRole("button", { name: /^Qualify top 5/ });
   await expect(qualify).toBeEnabled(WAIT);
   await qualify.click();
   await expect.poll(async () => (await gameState(anon, code)).public.phase, WAIT).toBe("QUALIFICATION");
 
   const b = await board();
-  expect(Object.values(b).filter((p) => p.qualified).map((p) => p.name).sort()).toEqual(["Ana", "Ben", "Dee", "Eli"]);
+  expect(Object.values(b).filter((p) => p.qualified).map((p) => p.name).sort()).toEqual(["Ana", "Ben", "Dee", "Eli", "Fay"]);
   await expect(phones.Ana.page.getByRole("heading", { name: /You made the finale/ })).toBeVisible(WAIT);
   await expect(phones.Ben.page.getByRole("heading", { name: /You made the finale/ })).toBeVisible(WAIT);
   await expect(phones.Cai.page.getByRole("heading", { name: /Watch from the stands/ })).toBeVisible(WAIT);
   const finalists = stage.getByRole("list", { name: "Finalists" });
-  await expect(finalists.getByRole("listitem")).toHaveCount(4, WAIT);
+  await expect(finalists.getByRole("listitem")).toHaveCount(5, WAIT);
   await expect(finalists).not.toContainText("Cai");
 });
 
@@ -339,6 +336,7 @@ test("finale: finalists answer with a speed bonus, the non-finalist spectates an
   expect(b.Ben).toMatchObject({ score: POINTS["2"] + benPts, finale_score: benPts });
   expect(b.Dee).toMatchObject({ score: POINTS["1"], finale_score: 0 });
   expect(b.Eli).toMatchObject({ score: POINTS["2"], finale_score: 0 });
+  expect(b.Fay).toMatchObject({ score: POINTS["2"], finale_score: 0 });
   expect(b.Cai).toMatchObject({ score: 0, finale_score: 0 });
 });
 
@@ -354,9 +352,9 @@ test("podium: Ana 1st and Ben 2nd on the stage and on every phone", async () => 
     const page = phones[name].page;
     await expect(page.getByRole("heading", { name: /And the winners/ })).toBeVisible(WAIT);
   }
-  await expect(phones.Ana.page.getByText("You won AI Imposter.")).toBeVisible(WAIT);
+  await expect(phones.Ana.page.getByText("You won Design Heist.")).toBeVisible(WAIT);
   await expect(phones.Ben.page.getByText("Second place. So close.")).toBeVisible(WAIT);
-  await expect(phones.Cai.page.getByText(/5th of 5\. Thanks for playing\./)).toBeVisible(WAIT);
+  await expect(phones.Cai.page.getByText(/6th of 6\. Thanks for playing\./)).toBeVisible(WAIT);
   // The two podium cards on a phone, in order.
   const cards = phones.Cai.page.locator("main").getByText(/^(1st|2nd)$/);
   await expect(cards).toHaveCount(2);

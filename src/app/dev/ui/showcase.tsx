@@ -127,7 +127,7 @@ export function Showcase() {
           Design system · dev only
         </Eyebrow>
         <Heading as="h1" size="display" script="imposter" align="center" className="mt-5">
-          Spot the imposter
+          Find the imposter image
         </Heading>
         <Lead className="mx-auto mt-6 text-center">
           Every component in every tone and state, so screens can be built from parts that already look right.

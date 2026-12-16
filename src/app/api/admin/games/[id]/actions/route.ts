@@ -3,7 +3,7 @@ import { z } from "zod";
 import { gameFromId, type IdParams } from "@/lib/api/guards";
 import { requireAdmin } from "@/lib/auth/admin";
 import * as engine from "@/lib/game/engine";
-import { PHASES } from "@/lib/game/types";
+import { FINALIST_COUNT, PHASES } from "@/lib/game/types";
 import { handle, json, parseJson } from "@/lib/http";
 
 const round = z.number().int().min(1).max(4);
@@ -18,7 +18,7 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reveal") }),
   z.object({ action: z.literal("skip") }),
   z.object({ action: z.literal("show_leaderboard") }),
-  z.object({ action: z.literal("qualify"), count: z.union([z.literal(4), z.literal(5)]).optional() }),
+  z.object({ action: z.literal("qualify"), count: z.literal(FINALIST_COUNT).optional() }),
   z.object({ action: z.literal("toggle_finalist"), playerId }),
   z.object({ action: z.literal("podium") }),
   z.object({ action: z.literal("lobby") }),

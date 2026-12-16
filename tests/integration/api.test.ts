@@ -309,13 +309,13 @@ describe("game over HTTP", () => {
 
     // Settings + kick + delete question.
     const patched = await adminGame.PATCH(
-      req(`/api/admin/games/${id}`, { method: "PATCH", body: { name: "renamed", settings: { roundTimers: { "1": 500 }, finalistCount: 4 } } }),
+      req(`/api/admin/games/${id}`, { method: "PATCH", body: { name: "renamed", settings: { roundTimers: { "1": 500 }, finalistCount: 5 } } }),
       p({ id }),
     );
     const patchedBody = await body(patched);
     expect(patchedBody.game.name).toBe("renamed");
     expect(patchedBody.settings.roundTimers["1"]).toBe(120);
-    expect(patchedBody.settings.finalistCount).toBe(4);
+    expect(patchedBody.settings.finalistCount).toBe(5);
     const badAction = await adminActions.POST(req(`/api/admin/games/${id}/actions`, { body: { action: "explode" } }), p({ id }));
     expect(badAction.status).toBe(400);
     const kick = await adminActions.POST(req(`/api/admin/games/${id}/actions`, { body: { action: "kick", playerId: zed.player.id } }), p({ id }));

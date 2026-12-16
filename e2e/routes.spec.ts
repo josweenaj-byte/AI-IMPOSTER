@@ -48,7 +48,7 @@ const consolePaths = () => [`/admin/games/${game.id}`, `/admin/games/${game.id}/
 test("/ renders the join form", async ({ page }) => {
   const res = await page.goto("/");
   expect(res?.status()).toBe(200);
-  await expect(page.getByRole("heading", { name: /Spot the imposter/i })).toBeVisible(WAIT);
+  await expect(page.getByRole("heading", { name: /Find the imposter image/i })).toBeVisible(WAIT);
   await expect(page.getByLabel("Game code")).toHaveValue("");
 });
 
@@ -80,15 +80,14 @@ test("the home form submits to /?code= and lands on the game", async ({ page }) 
   await expect(page).toHaveURL(new RegExp(`/play/${game.code}$`), WAIT);
 });
 
-test("/play/UNKNOWN is a real 404 with the way back", async ({ page }) => {
-  const res = await page.goto(`/play/${UNKNOWN}`);
-  expect(res?.status()).toBe(404);
-  await expect(page.getByRole("heading", { name: /No game with that code/i })).toBeVisible(WAIT);
-  await page.getByRole("link", { name: /Enter the code again/ }).click();
+test("/play/UNKNOWN goes back to the join card with the error and the code kept", async ({ page }) => {
+  await page.goto(`/play/${UNKNOWN.toLowerCase()}`);
   await expect(page).toHaveURL(new RegExp(`/\\?code=${UNKNOWN}$`), WAIT);
+  await expect(page.getByText(new RegExp(`No game with code ${UNKNOWN}`))).toBeVisible(WAIT);
   await expect(page.getByLabel("Game code")).toHaveValue(UNKNOWN);
-  // Not even a code: still the friendly 404.
-  expect((await page.goto("/play/not-a-code!"))?.status()).toBe(404);
+  // Not even a code: the same card, asking for one.
+  await page.goto("/play/not-a-code!");
+  await expect(page.getByLabel("Game code")).toBeVisible(WAIT);
 });
 
 test("/screen/UNKNOWN is a 404 with the no-game state", async ({ page }) => {
@@ -109,7 +108,7 @@ test("an unknown path is the branded 404", async ({ page }) => {
       continue;
     }
     expect(res?.status(), path).toBe(404);
-    await expect(page.getByRole("heading", { name: /This page is an imposter/i })).toBeVisible(WAIT);
+    await expect(page.getByRole("heading", { name: /This page is missing/i })).toBeVisible(WAIT);
     await expect(page.getByRole("link", { name: /Back to the start/ })).toHaveAttribute("href", "/");
   }
   expect((await anon.get("/api/nope")).status()).toBe(404);
@@ -145,8 +144,8 @@ test("signing in from a deep link returns to that page; a foreign next= is ignor
   const target = `/admin/games/${game.id}/settings`;
   await page.goto(target);
   await page.getByLabel("Username").fill(username);
+  // The last digit signs in on its own; no button press.
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(new RegExp(`${target}$`), WAIT);
 
   // Signed in, a hostile next= falls back to the console.
@@ -166,7 +165,9 @@ test("signed in: /admin, each console tab and /admin/login behave", async ({ bro
 
   let res = await page.goto("/admin");
   expect(res?.status()).toBe(200);
-  await expect(page.getByRole("heading", { name: /Your games/ })).toBeVisible(WAIT);
+  // The console runs one game: /admin opens it.
+  await expect(page).toHaveURL(/\/admin\/games\/[0-9a-f-]{36}$/, WAIT);
+  await expect(page.getByRole("navigation", { name: "Game sections" })).toBeVisible(WAIT);
 
   for (const [path, tab] of [
     [consolePaths()[0], "Live"],
@@ -184,7 +185,7 @@ test("signed in: /admin, each console tab and /admin/login behave", async ({ bro
   expect(login.status()).toBe(307);
   expect(login.headers()["location"]).toMatch(/\/admin$/);
   await page.goto("/admin/login");
-  await expect(page).toHaveURL(/\/admin$/, WAIT);
+  await expect(page).toHaveURL(/\/admin\/games\/[0-9a-f-]{36}$/, WAIT);
 
   // Unknown or malformed game ids are 404s inside the console.
   expect((await page.goto(`/admin/games/${GHOST_ID}`))?.status()).toBe(404);

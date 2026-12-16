@@ -7,5 +7,6 @@ export { Avatar } from "./avatar";
 export { AVATAR_IDS, isAvatarId, type AvatarId } from "./avatar-ids";
 export { Chip, type ChipTone } from "./chip";
 export { Field, type FieldProps } from "./field";
+export { PinInput } from "./pin-input";
 export { Skeleton } from "./skeleton";
 export { Toaster } from "./toaster";

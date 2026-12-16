@@ -7,9 +7,9 @@ import { Rise, Screen, SPRING_TOUCH } from "./motion";
 
 const steps = (finalists: number) => [
   { title: "AI or human", body: "One picture. Was it made by a person or a machine?" },
-  { title: "Pick the AI", body: "Two pictures, one imposter. Tap the fake." },
-  { title: "Find the AI", body: "Four pictures now. Still one imposter." },
-  { title: "The finale", body: `Top ${finalists === 4 ? "four" : "five"} only. Faster right answers score more.` },
+  { title: "Pick the AI", body: "Two pictures, one imposter image. Tap the one AI made." },
+  { title: "Find the AI", body: "Four pictures now. Still one imposter image to find." },
+  { title: "The finale", body: `Top ${finalists === 5 ? "five" : finalists} only. Faster right answers score more.` },
 ];
 
 const FACES_SHOWN = 14;

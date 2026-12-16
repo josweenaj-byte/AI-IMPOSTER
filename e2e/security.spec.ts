@@ -176,17 +176,16 @@ test("login is rate limited: 10 failures, then 429 (even for the right password)
   }
 });
 
-test("joins: the 31st player gets GAME_FULL, and a taken name can't be hijacked from a new device", async () => {
-  const full = await createGame(admin, { name: `qa full ${Date.now()}` });
+test("joins: no player cap (a 31st joins fine), and a taken name can't be hijacked from a new device", async () => {
+  const full = await createGame(admin, { name: `qa crowd ${Date.now()}` });
   created.push(full.id);
   const results = await Promise.all(
     Array.from({ length: 30 }, (_, i) => anon.post(`/api/games/${full.code}/join`, { data: { name: `Seat ${i + 1}`, avatar: "kelp" } })),
   );
   expect(results.map((r) => r.status())).toEqual(Array(30).fill(200));
   const extra = await anon.post(`/api/games/${full.code}/join`, { data: { name: "Seat 31", avatar: "kelp" } });
-  expect(extra.status()).toBe(409);
-  expect(((await extra.json()) as { error: { code: string } }).error.code).toBe("GAME_FULL");
-  // Rejoining with an existing token still works when full (it is the same player).
+  expect(extra.status()).toBe(200);
+  // Rejoining with an existing token works (it is the same player).
   const seat1 = (await results[0].json()) as { token: string; player: { id: string } };
   const rejoin = await ok<{ rejoined: boolean; player: { id: string } }>(
     await anon.post(`/api/games/${full.code}/join`, { data: { token: seat1.token } }),
@@ -380,6 +379,48 @@ test("images: served only while their question is active, private cache, metadat
   expect((await img()).status()).toBe(200);
   await act(admin, g.id, { action: "lobby" });
   expect((await img()).status(), "after the game went back to LOBBY").toBe(404);
+});
+
+test("images: the pictures of one question download at one byte size and one pixel size", async () => {
+  const g = await createGame(admin, { name: `qa image sizes ${Date.now()}`, settings: { roundTimers: { "3": 90 } } });
+  created.push(g.id);
+  // Four pictures that compress very differently: noise is heavy, flat colour is tiny.
+  const noise = (w: number, h: number, seed: number) => {
+    const px = Buffer.alloc(w * h * 3);
+    for (let i = 0; i < px.length; i++) px[i] = ((i + seed) * 2654435761) >>> 24;
+    return sharp(px, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+  };
+  const flat = (w: number, h: number) =>
+    sharp({ create: { width: w, height: h, channels: 3, background: { r: 30, g: 90, b: 200 } } }).png().toBuffer();
+  const files = [await noise(800, 600, 1), await flat(640, 960), await flat(500, 500), await noise(300, 700, 7)];
+  const form = new FormData();
+  form.append("round", "3");
+  form.append("aiIndex", "2");
+  files.forEach((buf, i) => form.append("images", new File([new Uint8Array(buf)], `p${i}.png`, { type: "image/png" })));
+  const up = await admin.post(`/api/admin/games/${g.id}/questions`, { multipart: form });
+  expect(up.status(), await up.text()).toBe(201);
+  const { question } = (await up.json()) as { question: { id: string } };
+
+  // Positive control: what's stored really differs in size.
+  const stored = await Promise.all(
+    (await listQuestions(admin, g.id))[0].images.map(async (im: { id: string }) => (await (await admin.get(`/api/admin/images/${im.id}`)).body()).length),
+  );
+  expect(new Set(stored).size, "stored files differ in size").toBeGreaterThan(1);
+
+  await act(admin, g.id, { action: "start_question", questionId: question.id });
+  const served = await Promise.all(
+    ["A", "B", "C", "D"].map(async (slot) => {
+      const r = await anon.get(`/api/games/${g.code}/img/${question.id}/${slot}?v=1`);
+      expect(r.status()).toBe(200);
+      const body = await r.body();
+      const meta = await sharp(body).metadata();
+      return { length: body.length, header: r.headers()["content-length"], size: `${meta.width}x${meta.height}` };
+    }),
+  );
+  expect(new Set(served.map((s) => s.length)).size, JSON.stringify(served)).toBe(1);
+  expect(new Set(served.map((s) => s.size)).size, JSON.stringify(served)).toBe(1);
+  for (const s of served) if (s.header) expect(Number(s.header)).toBe(s.length);
+  await act(admin, g.id, { action: "lobby" });
 });
 
 test("no secret (name or value) reaches any HTML or JS the browser loads", async () => {

@@ -1,5 +1,5 @@
 /**
- * Load test: two games running at once, 30 players each (60 total = 2x the event's maximum).
+ * Load test: two games running at once, 30 players each (60 in all). There is no cap; raise the count to push harder.
  * Every player holds its own Realtime WebSocket, like a phone would. For several questions:
  * the host starts the question, every player answers as soon as its live row shows it, the host
  * reveals. Reports how long the question took to reach each player, answer latency, and checks

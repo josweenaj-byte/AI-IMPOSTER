@@ -17,15 +17,16 @@ import {
   DEFAULT_SETTINGS,
   finishPhaseFor,
   isAnswerOpen,
-  MAX_PLAYERS,
   nameKey,
   normalizeSettings,
-  pointsFor,
+  picksOf,
+  scoreAnswer,
+  validChoice,
   PRESENCE_WINDOW_MS,
   rankPlayers,
   shuffleSlots,
 } from "./rules";
-import { imageCountFor, questionTypeFor, type GameSettings, type Phase, type Round, type Slot } from "./types";
+import { FINALIST_COUNT, imageCountFor, questionTypeFor, type GameSettings, type Phase, type Round, type Slot } from "./types";
 
 /**
  * The game engine. Every mutating function runs in ONE transaction that first locks the game row
@@ -105,16 +106,6 @@ async function lockGame(t: Tx, gameId: string, expected?: ExpectedState): Promis
     .for("update");
   if (!rows[0]) throw new HttpError(404, "GAME_NOT_FOUND", "That game doesn't exist.");
   assertExpected(rows[0].g, expected);
-  return { g: rows[0].g, now: rows[0].now };
-}
-
-async function lockGameByCode(t: Tx, code: string): Promise<Locked> {
-  const rows = await t
-    .select({ g: game, now: dbNowMs })
-    .from(game)
-    .where(eq(game.code, code))
-    .for("update");
-  if (!rows[0]) throw new HttpError(404, "GAME_NOT_FOUND", "No game with that code.");
   return { g: rows[0].g, now: rows[0].now };
 }
 
@@ -288,6 +279,13 @@ export type JoinResult = { player: Player; token: string; gameId: string; rejoin
  * Join, or rejoin with a token. A name already in the game is never handed to a new device: while
  * its owner was seen in the last 30 s the answer is NAME_IN_USE, otherwise NAME_TAKEN (the owner
  * must come back with their token). Fixes the old "reclaim a disconnected name" hijack.
+ *
+ * There is no player cap, so a whole room may join in the same second. Joins therefore never hold
+ * the game row across round trips: the game is read without a lock, and the new player, their
+ * presence and the game's counters go in ONE statement, which locks the game row only while it
+ * runs. Two phones racing for the same name are settled by the unique (game, name_key) index.
+ * A player joining mid-question (rounds 1-3) is added to the question's eligible set inside that
+ * same statement, against the phase as it is at that moment, so no question can miss them.
  */
 export async function joinGame({
   code,
@@ -300,69 +298,79 @@ export async function joinGame({
   avatar?: string;
   token?: string | null;
 }): Promise<JoinResult> {
-  return tx(async (t) => {
-    const { g, now } = await lockGameByCode(t, code);
+  const db = getDb();
+  const [found] = await db.select({ g: game, now: dbNowMs }).from(game).where(eq(game.code, code));
+  if (!found) throw new HttpError(404, "GAME_NOT_FOUND", "No game with that code.");
+  const { g, now } = found;
 
-    const claim = token ? await verifyPlayerToken(token, g.id) : null;
-    if (claim) {
+  const claim = token ? await verifyPlayerToken(token, g.id) : null;
+  if (claim) {
+    const rejoined = await tx(async (t) => {
       const [existing] = await t
         .select()
         .from(player)
         .where(and(eq(player.id, claim.playerId), eq(player.game_id, g.id)));
-      if (existing) {
-        const patch: Partial<typeof player.$inferInsert> = {};
-        if (avatar && avatar !== existing.avatar) patch.avatar = avatar;
-        const wanted = name !== undefined ? cleanName(name) : "";
-        if (wanted && wanted !== existing.name) {
-          const key = nameKey(wanted);
-          if (key !== existing.name_key) {
-            const [clash] = await t
-              .select({ id: player.id })
-              .from(player)
-              .where(and(eq(player.game_id, g.id), eq(player.name_key, key)));
-            if (clash) throw new HttpError(409, "NAME_TAKEN", "Someone in this game already has that name.");
-          }
-          patch.name = wanted;
-          patch.name_key = key;
+      if (!existing) return null;
+      const patch: Partial<typeof player.$inferInsert> = {};
+      if (avatar && avatar !== existing.avatar) patch.avatar = avatar;
+      const wanted = name !== undefined ? cleanName(name) : "";
+      if (wanted && wanted !== existing.name) {
+        const key = nameKey(wanted);
+        if (key !== existing.name_key) {
+          const [clash] = await t
+            .select({ id: player.id })
+            .from(player)
+            .where(and(eq(player.game_id, g.id), eq(player.name_key, key)));
+          if (clash) throw new HttpError(409, "NAME_TAKEN", "Someone in this game already has that name.");
         }
-        const row = Object.keys(patch).length
-          ? (await t.update(player).set(patch).where(eq(player.id, existing.id)).returning())[0]
-          : existing;
-        await touchPresence(t, row.id, g.id, row.qualified);
-        return { player: row, token: await signPlayerToken({ gameId: g.id, playerId: row.id }), gameId: g.id, rejoined: true };
+        patch.name = wanted;
+        patch.name_key = key;
       }
+      const row = Object.keys(patch).length
+        ? (await t.update(player).set(patch).where(eq(player.id, existing.id)).returning())[0]
+        : existing;
+      await touchPresence(t, row.id, g.id, row.qualified);
+      return row;
+    }).catch((err: unknown) => {
+      if (isUniqueViolation(err)) throw new HttpError(409, "NAME_TAKEN", "Someone in this game already has that name.");
+      throw err;
+    });
+    if (rejoined) {
+      return { player: rejoined, token: await signPlayerToken({ gameId: g.id, playerId: rejoined.id }), gameId: g.id, rejoined: true };
     }
+  }
 
-    const clean = cleanName(name ?? "");
-    if (!clean) throw new HttpError(400, "NAME_REQUIRED", "Pick a name to play.");
-    if (!avatar) throw new HttpError(400, "AVATAR_REQUIRED", "Pick an avatar.");
-    if ((g.phase as Phase) === "FINALE_PODIUM") throw new HttpError(409, "GAME_FINISHED", "This game has finished.");
-    const key = nameKey(clean);
+  const clean = cleanName(name ?? "");
+  if (!clean) throw new HttpError(400, "NAME_REQUIRED", "Pick a name to play.");
+  if (!avatar) throw new HttpError(400, "AVATAR_REQUIRED", "Pick an avatar.");
+  if ((g.phase as Phase) === "FINALE_PODIUM") throw new HttpError(409, "GAME_FINISHED", "This game has finished.");
+  const key = nameKey(clean);
 
-    // One round trip for both checks: who holds this name (and when they were last seen), and how
-    // many players there are. The game row lock above keeps both true until we commit.
-    const check = await t.execute<{ n: number; holder_seen_ms: number | null; holder: boolean }>(sql`
-      SELECT (SELECT count(*)::int FROM player WHERE game_id = ${g.id}) AS n,
-             EXISTS (SELECT 1 FROM player WHERE game_id = ${g.id} AND name_key = ${key}) AS holder,
-             (SELECT (extract(epoch from pp.last_seen_at) * 1000)::float8
-                FROM player p2 JOIN player_presence pp ON pp.player_id = p2.id
-               WHERE p2.game_id = ${g.id} AND p2.name_key = ${key}) AS holder_seen_ms`);
-    const { n, holder, holder_seen_ms } = check.rows[0];
-    if (holder) {
-      const seen = holder_seen_ms === null ? 0 : Number(holder_seen_ms);
-      if (now - seen < PRESENCE_WINDOW_MS) {
-        throw new HttpError(409, "NAME_IN_USE", "That name is playing right now. Pick another one.");
-      }
-      throw new HttpError(409, "NAME_TAKEN", "That name is taken. If it's yours, rejoin from the phone you used.");
+  // Who holds this name, and when they were last seen. A lockless read: a phone that takes the
+  // name between this read and the insert below is caught by the unique index instead.
+  const check = await db.execute<{ holder_seen_ms: number | null; holder: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM player WHERE game_id = ${g.id} AND name_key = ${key}) AS holder,
+           (SELECT (extract(epoch from pp.last_seen_at) * 1000)::float8
+              FROM player p2 JOIN player_presence pp ON pp.player_id = p2.id
+             WHERE p2.game_id = ${g.id} AND p2.name_key = ${key}) AS holder_seen_ms`);
+  const { holder, holder_seen_ms } = check.rows[0];
+  if (holder) {
+    const seen = holder_seen_ms === null ? 0 : Number(holder_seen_ms);
+    if (now - seen < PRESENCE_WINDOW_MS) {
+      throw new HttpError(409, "NAME_IN_USE", "That name is playing right now. Pick another one.");
     }
-    if (Number(n) >= MAX_PLAYERS) throw new HttpError(409, "GAME_FULL", `This game is full (${MAX_PLAYERS} players).`);
+    throw new HttpError(409, "NAME_TAKEN", "That name is taken. If it's yours, rejoin from the phone you used.");
+  }
 
-    // Player, presence and the game's counters in one statement. A player joining mid-question
-    // (rounds 1-3) is online and may answer, so the question waits for them too.
-    const inserted = await t.execute<Player>(sql`
+  // Player, presence and the game's counters in one statement (its own transaction). Nothing is
+  // inserted if the game reached the podium in the meantime.
+  let inserted;
+  try {
+    inserted = await db.execute<Player>(sql`
       WITH ins AS (
         INSERT INTO player (game_id, name, name_key, avatar)
-        VALUES (${g.id}, ${clean}, ${key}, ${avatar})
+        SELECT ${g.id}, ${clean}, ${key}, ${avatar}
+         WHERE NOT EXISTS (SELECT 1 FROM game WHERE id = ${g.id} AND phase = 'FINALE_PODIUM')
         RETURNING *
       ), pres AS (
         INSERT INTO player_presence (player_id, game_id, last_seen_at)
@@ -377,14 +385,19 @@ export async function joinGame({
         FROM ins WHERE game.id = ${g.id}
       )
       SELECT * FROM ins`);
-    const row = inserted.rows[0];
-    return { player: row, token: await signPlayerToken({ gameId: g.id, playerId: row.id }), gameId: g.id, rejoined: false };
-  });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new HttpError(409, "NAME_IN_USE", "That name is playing right now. Pick another one.");
+    throw err;
+  }
+  const row = inserted.rows[0];
+  if (!row) throw new HttpError(409, "GAME_FINISHED", "This game has finished.");
+  return { player: row, token: await signPlayerToken({ gameId: g.id, playerId: row.id }), gameId: g.id, rejoined: false };
 }
 
 /**
  * Marks a rejoining player as seen and, if a question they may answer is running and doesn't wait
- * for them yet, adds them to its eligible set. One statement; the caller holds the game lock.
+ * for them yet, adds them to its eligible set. One statement: its UPDATE locks the game row only
+ * while it runs and re-checks the phase and the eligible set under that lock.
  */
 async function touchPresence(t: Tx, playerId: string, gameId: string, qualified: boolean): Promise<void> {
   await t.execute(sql`
@@ -514,6 +527,7 @@ type AnswerRow = {
   active_question_id: string | null;
   current_round: number;
   active_options: { slot: string }[];
+  active_type: string | null;
   settings: unknown;
   now_ms: number;
   player_id: string | null;
@@ -540,7 +554,7 @@ export async function submitAnswer(gameId: string, playerId: string, choice: str
     res = await getDb().execute<AnswerRow>(sql`
       WITH g AS (
         SELECT id, phase, timer_expired, question_ends_at, question_started_at, active_question_id,
-               current_round, active_options, settings,
+               current_round, active_options, active_type, settings,
                (extract(epoch from now()) * 1000)::float8 AS now_ms
         FROM game WHERE id = ${gameId} FOR UPDATE
       ),
@@ -554,7 +568,12 @@ export async function submitAnswer(gameId: string, playerId: string, choice: str
           AND g.active_question_id IS NOT NULL AND g.question_ends_at IS NOT NULL
           AND g.now_ms <= extract(epoch from g.question_ends_at) * 1000 + ${ANSWER_GRACE_MS}
           AND (g.current_round <> 4 OR p.qualified)
-          AND g.active_options @> jsonb_build_array(jsonb_build_object('slot', ${choice}::text))
+          AND CASE WHEN g.active_type = 'pick_ai'
+                -- A set of tapped slots ("AC", or "" for none): each one must be on the screen.
+                THEN NOT EXISTS (SELECT 1 FROM regexp_split_to_table(${choice}::text, '') AS l(slot)
+                                  WHERE l.slot <> ''
+                                    AND NOT g.active_options @> jsonb_build_array(jsonb_build_object('slot', l.slot)))
+                ELSE g.active_options @> jsonb_build_array(jsonb_build_object('slot', ${choice}::text)) END
         ON CONFLICT (question_id, player_id) DO NOTHING
         RETURNING player_id, choice, response_ms
       ),
@@ -574,7 +593,7 @@ export async function submitAnswer(gameId: string, playerId: string, choice: str
         ON CONFLICT (player_id) DO UPDATE SET last_seen_at = now()
       )
       SELECT g.phase, g.timer_expired, g.question_ends_at, g.active_question_id, g.current_round,
-             g.active_options, g.settings, g.now_ms,
+             g.active_options, g.active_type, g.settings, g.now_ms,
              p.id AS player_id, p.qualified,
              (SELECT json_build_object('choice', i.choice, 'response_ms', i.response_ms) FROM ins i) AS inserted,
              (SELECT json_build_object('answered', c.answered_count, 'eligible', c.eligible_count) FROM counted c) AS counts,
@@ -606,7 +625,7 @@ export async function submitAnswer(gameId: string, playerId: string, choice: str
   if (row.current_round === 4 && !row.qualified) {
     throw new HttpError(403, "NOT_FINALIST", "Only finalists answer in the finale. Enjoy the show!");
   }
-  if (!row.active_options.some((o) => o.slot === choice)) {
+  if (!validChoice(row.active_type, row.active_options, choice)) {
     throw new HttpError(400, "INVALID_CHOICE", "That isn't one of the options.");
   }
   // Open and valid, so nothing was inserted because the first answer already locked. `existing`
@@ -695,7 +714,7 @@ async function startQuestionTx(t: Tx, g: Game, now: number, questionId: string, 
   if (replay) completed = completed.filter((id) => id !== q.id);
 
   let options: { slot: Slot }[];
-  let correct: Slot;
+  let correct: string;
   let slotImages: { slot: string; imageId: string }[];
   if (q.type === "binary") {
     if (q.correct_answer !== "AI" && q.correct_answer !== "HUMAN") {
@@ -749,21 +768,29 @@ async function doReveal(t: Tx, g: Game, now: number, { schedule }: { schedule: b
   const [q] = await t.select({ explanation: question.explanation }).from(question).where(eq(question.id, qid));
   const round = asRound(g.current_round);
   const settings = settingsOf(g);
-  const correct = g.active_correct_slot as Slot;
+  const correct = g.active_correct_slot ?? "";
 
   const rows = await t
     .select({ player_id: answer.player_id, choice: answer.choice, response_ms: answer.response_ms })
     .from(answer)
     .where(eq(answer.question_id, qid));
+  const type = g.active_type === "pick_ai" ? "pick_ai" : "binary";
+  // Per slot, how many players chose it (binary) or flagged it as AI (pick: an answer counts
+  // toward every slot it tapped).
   const voteCounts: Record<string, number> = Object.fromEntries(g.active_options.map((o) => [o.slot, 0]));
   const scored = rows.map((a) => {
-    voteCounts[a.choice] = (voteCounts[a.choice] ?? 0) + 1;
-    const ok = a.choice === correct;
-    return {
-      player_id: a.player_id,
-      correct: ok,
-      points: pointsFor({ round, correct: ok, responseMs: a.response_ms, durationMs: g.question_duration_sec * 1000, settings }),
-    };
+    for (const slot of type === "pick_ai" ? picksOf(a.choice) : [a.choice]) voteCounts[slot] = (voteCounts[slot] ?? 0) + 1;
+    const { points, exact } = scoreAnswer({
+      round,
+      type,
+      choice: a.choice,
+      correct,
+      optionCount: g.active_options.length,
+      responseMs: a.response_ms,
+      durationMs: g.question_duration_sec * 1000,
+      settings,
+    });
+    return { player_id: a.player_id, correct: exact, points };
   });
 
   if (scored.length) {
@@ -802,7 +829,7 @@ async function doReveal(t: Tx, g: Game, now: number, { schedule }: { schedule: b
   const next = await patchGame(t, g.id, {
     phase: "REVEAL",
     timer_expired: true,
-    reveal: { correctSlot: correct, voteCounts, explanation: q?.explanation ?? null },
+    reveal: { correctSlot: correct, voteCounts, explanation: q?.explanation ?? null, answers: rows.length },
     completed_question_ids: completed,
     progress: progressOf(bank, completed),
     auto_next_at: auto ? new Date(now + settings.autoAdvanceDelaySec * 1000) : null,
@@ -988,7 +1015,7 @@ export async function showLeaderboard(gameId: string, opts: ActionOptions = {}):
 }
 
 /**
- * Marks the top `count` (4|5, default settings.finalistCount) by pre-finale score as finalists and
+ * Marks the top FINALIST_COUNT (5) by pre-finale score as finalists and
  * clears finale scores. `current_round` is capped at 3 (not forced to 3 as the old server did): the
  * qualification screen ranks pre-finale scores, so round 4 only becomes current when the finale
  * starts — otherwise `finaleResetScores` would show everyone at 0 during qualification.
@@ -1007,8 +1034,8 @@ export async function qualify(gameId: string, countInput?: number, opts: ActionO
         .limit(1);
       if (played) throw new HttpError(409, "FINALE_PLAYED", "The finale has been played, so the finalists are locked. Reset the game to qualify again.");
     }
-    const n = countInput === undefined ? settings.finalistCount : countInput;
-    if (n !== 4 && n !== 5) throw new HttpError(400, "INVALID_COUNT", "Finalist count must be 4 or 5.");
+    const n = FINALIST_COUNT;
+    if (countInput !== undefined && countInput !== n) throw new HttpError(400, "INVALID_COUNT", `Finalist count is always ${n}.`);
     const players = await t.select().from(player).where(eq(player.game_id, g.id));
     const ranked = rankPlayers(players, { useFinaleScore: false });
     const ids = ranked.slice(0, n).map((p) => p.id);
@@ -1076,13 +1103,15 @@ export type QuestionInput = {
   explanation?: string | null;
   /** Binary rounds (1, 4): is the single image AI or HUMAN? */
   correctAnswer?: "AI" | "HUMAN";
-  /** Pick rounds (2, 3): index into `files` of the one AI image. */
+  /** Pick rounds (2, 3): indexes into `files` of every AI image; empty when none is AI. */
+  aiIndexes?: number[];
+  /** Older clients: index of the one AI image. Used when `aiIndexes` is absent. */
   aiIndex?: number;
 };
 
 const DEFAULT_PROMPTS = {
   binary: "AI-generated or made by a human?",
-  pick_ai: "One of these is the AI imposter. Which one?",
+  pick_ai: "Tap every imposter image (made by AI), then submit. There may be more than one, or none.",
 } as const;
 
 export async function createQuestion(gameId: string, input: QuestionInput, files: (Buffer | Uint8Array)[]): Promise<{ id: string }> {
@@ -1099,11 +1128,12 @@ export async function createQuestion(gameId: string, input: QuestionInput, files
     }
     aiFlags = [input.correctAnswer === "AI"];
   } else {
-    const ai = input.aiIndex;
-    if (typeof ai !== "number" || !Number.isInteger(ai) || ai < 0 || ai >= expected) {
-      throw new HttpError(400, "AI_IMAGE_REQUIRED", "Mark exactly one image as the AI imposter.");
+    // Any number of the images may be AI, none included; players aren't told how many.
+    const marked = input.aiIndexes ?? (input.aiIndex !== undefined ? [input.aiIndex] : null);
+    if (!marked || marked.some((i) => !Number.isInteger(i) || i < 0 || i >= expected) || new Set(marked).size !== marked.length) {
+      throw new HttpError(400, "AI_IMAGES_REQUIRED", "Mark each image as AI-made or real (any number can be AI, or none).");
     }
-    aiFlags = files.map((_, i) => i === ai);
+    aiFlags = files.map((_, i) => marked.includes(i));
   }
 
   // Heavy work before taking the game lock.
@@ -1240,9 +1270,16 @@ export async function copyQuestions(toGameId: string, fromGameId: string): Promi
  * Bytes for one slot of the RUNNING question, or null. Only while the phase is QUESTION or REVEAL
  * and only for the active question, so old or future images can't be fetched by guessing.
  */
-export async function activeSlotImage(code: string, questionId: string, slot: string): Promise<{ bytes: Buffer; mime: string } | null> {
-  const rows = await getDb().execute<{ bytes: Buffer; mime: string }>(sql`
-    SELECT i.bytes, i.mime
+export async function activeSlotImage(
+  code: string,
+  questionId: string,
+  slot: string,
+): Promise<{ bytes: Buffer; mime: string; largest: number } | null> {
+  // `largest` is the biggest file among ALL the question's pictures, so the route can pad every
+  // one of them to the same byte size (see lib/images/pad.ts).
+  const rows = await getDb().execute<{ bytes: Buffer; mime: string; largest: number }>(sql`
+    SELECT i.bytes, i.mime,
+      (SELECT max(octet_length(o.bytes)) FROM question_image o WHERE o.question_id = g.active_question_id)::int AS largest
     FROM game g
     CROSS JOIN LATERAL jsonb_to_recordset(g.active_slot_images) AS s(slot text, "imageId" uuid)
     JOIN question_image i ON i.id = s."imageId" AND i.question_id = g.active_question_id
@@ -1250,7 +1287,7 @@ export async function activeSlotImage(code: string, questionId: string, slot: st
       AND g.active_question_id = ${questionId} AND s.slot = ${slot}
     LIMIT 1`);
   const row = rows.rows[0];
-  return row ? { bytes: Buffer.from(row.bytes), mime: row.mime } : null;
+  return row ? { bytes: Buffer.from(row.bytes), mime: row.mime, largest: Number(row.largest) } : null;
 }
 
 export async function adminImage(imageId: string): Promise<{ bytes: Buffer; mime: string } | null> {

@@ -2,11 +2,10 @@
  * Pure game rules: no database, no clock, no randomness of their own. Shared by the engine
  * (server) and the UI (client), and unit-tested in tests/unit/rules.test.ts.
  */
-import type { GameSettings, LeaderboardRow, Phase, RankedRow, Round } from "./types";
+import { FINALIST_COUNT, type GameSettings, type LeaderboardRow, type Phase, type RankedRow, type Round } from "./types";
 
 export const ANSWER_GRACE_MS = 750;
 export const PRESENCE_WINDOW_MS = 30_000;
-export const MAX_PLAYERS = 30;
 export const NAME_MAX = 24;
 /** Reveal hold in an auto-run round. At least 1 s: 0 skipped straight past the reveal. */
 export const AUTO_ADVANCE_MIN_SEC = 1;
@@ -40,7 +39,8 @@ export function normalizeSettings(partial: unknown, base: GameSettings = DEFAULT
   };
   const bool = (key: keyof GameSettings) => (typeof p[key] === "boolean" ? (p[key] as boolean) : (base[key] as boolean));
   return {
-    finalistCount: p.finalistCount === undefined ? base.finalistCount : num(p.finalistCount, base.finalistCount) === 4 ? 4 : 5,
+    // Fixed at the top 5: older games saved with 4 read as 5.
+    finalistCount: FINALIST_COUNT,
     roundTimers: perRound("roundTimers", 5, 120),
     roundPoints: perRound("roundPoints", 10, 10_000),
     speedBonusMax: perRound("speedBonusMax", 0, 10_000),
@@ -107,17 +107,16 @@ export function usesFinaleScore(settings: Pick<GameSettings, "finaleResetScores"
 export function shuffleSlots<T extends { id: string; is_ai: boolean }>(
   images: readonly T[],
   randomInt: (maxExclusive: number) => number,
-): { slots: { slot: "A" | "B" | "C" | "D"; imageId: string }[]; correctSlot: "A" | "B" | "C" | "D" } {
+): { slots: { slot: PickSlotLetter; imageId: string }[]; correctSlot: string } {
   const arr = [...images];
   for (let i = arr.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-  const letters = ["A", "B", "C", "D"] as const;
-  const slots = arr.map((img, i) => ({ slot: letters[i], imageId: img.id }));
-  const aiIndex = arr.findIndex((img) => img.is_ai);
-  if (aiIndex < 0) throw new Error("Question has no AI image");
-  return { slots, correctSlot: letters[aiIndex] };
+  const slots = arr.map((img, i) => ({ slot: PICK_LETTERS[i], imageId: img.id }));
+  // Every AI image's slot, in slot order ("AC"); "" when none of them is AI.
+  const correctSlot = slots.filter((_, i) => arr[i].is_ai).map((s) => s.slot).join("");
+  return { slots, correctSlot };
 }
 
 /** Whether an answer submitted at `now` still counts. */
@@ -170,4 +169,107 @@ export function cleanName(name: string): string {
 export function podiumPool<T extends { qualified: boolean }>(board: T[]): T[] {
   const finalists = board.filter((p) => p.qualified);
   return finalists.length ? finalists : board;
+}
+
+/**
+ * The console runs one game. When the database holds several (old rehearsals, test runs), the host
+ * lands on the newest real event, else the newest game of any kind. `games` is newest first.
+ */
+export function mainGameOf<T extends { rehearsal: boolean }>(games: readonly T[]): T | null {
+  return games.find((g) => !g.rehearsal) ?? games[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Several AI images per question, and fair minus points
+// (docs/superpowers/specs/2026-12-16-multi-ai-scoring-design.md)
+// ---------------------------------------------------------------------------------------------
+
+export const PICK_LETTERS = ["A", "B", "C", "D"] as const;
+export type PickSlotLetter = (typeof PICK_LETTERS)[number];
+
+/**
+ * A multi-image answer in its one canonical form: the tapped slots, sorted, each once ("CA" →
+ * "AC"; "" means "none of these"). Null when it isn't a set of A–D slots.
+ */
+export function canonicalPicks(choice: string): string | null {
+  if (!/^[A-D]{0,4}$/.test(choice)) return null;
+  const letters = [...new Set(choice.split(""))].sort();
+  if (letters.length !== choice.length) return null;
+  return letters.join("");
+}
+
+/** The slots in a canonical pick string ("AC" → ["A", "C"]). */
+export function picksOf(s: string | null | undefined): PickSlotLetter[] {
+  return (s ?? "").split("").filter((c): c is PickSlotLetter => (PICK_LETTERS as readonly string[]).includes(c));
+}
+
+/** Whether `slot` is one of a multi-image question's AI slots. */
+export function isAiSlot(correct: string | null | undefined, slot: string): boolean {
+  return slot.length === 1 && picksOf(correct).includes(slot as PickSlotLetter);
+}
+
+/**
+ * The fair share of the round's points for a set of picks, before any speed bonus: from -1 to +1.
+ * `n` images, `ai` of them AI; the player caught `caught` AI images and flagged `flagged` real ones.
+ * Random guessing averages 0 in every case; tapping all or none scores 0 when both kinds are present.
+ */
+export function pickShare({ n, ai, caught, flagged }: { n: number; ai: number; caught: number; flagged: number }): number {
+  if (n <= 0) return 0;
+  if (ai <= 0) return 1 - (2 * flagged) / n;
+  if (ai >= n) return (2 * caught) / n - 1;
+  return caught / ai - flagged / (n - ai);
+}
+
+/**
+ * Points for one answer, minus points included. A single image (binary) is the one-image case:
+ * right is +points (plus the speed bonus), wrong is -points. A multi-image answer earns its fair
+ * share (pickShare); the speed bonus only for an exactly right one. `exact` drives the stats
+ * (correct count, streak, the reveal's tick).
+ */
+export function scoreAnswer({
+  round,
+  type,
+  choice,
+  correct,
+  optionCount,
+  responseMs,
+  durationMs,
+  settings,
+}: {
+  round: Round;
+  type: "binary" | "pick_ai";
+  choice: string;
+  correct: string;
+  optionCount: number;
+  responseMs: number;
+  durationMs: number;
+  settings: GameSettings;
+}): { points: number; exact: boolean } {
+  const r = String(round) as "1" | "2" | "3" | "4";
+  const base = settings.roundPoints[r];
+  const bonus = () => {
+    const ratio = durationMs > 0 ? clamp((durationMs - responseMs) / durationMs, 0, 1) : 0;
+    return Math.round(settings.speedBonusMax[r] * ratio);
+  };
+  if (type === "binary") {
+    const exact = choice === correct;
+    return { points: exact ? base + bonus() : -base, exact };
+  }
+  const picked = new Set(picksOf(choice));
+  const ai = new Set(picksOf(correct));
+  const caught = [...picked].filter((s) => ai.has(s)).length;
+  const flagged = picked.size - caught;
+  const exact = caught === ai.size && flagged === 0;
+  const share = pickShare({ n: optionCount, ai: ai.size, caught, flagged });
+  // + 0 turns a -0 into 0.
+  return { points: Math.round(base * share) + 0 + (exact ? bonus() : 0), exact };
+}
+
+/** Whether `choice` answers the running question: one of its options, or (pick) a set of them. */
+export function validChoice(type: string | null, options: readonly { slot: string }[], choice: string): boolean {
+  if (type === "pick_ai") {
+    const canon = canonicalPicks(choice);
+    return canon === choice && picksOf(choice).every((s) => options.some((o) => o.slot === s));
+  }
+  return options.some((o) => o.slot === choice);
 }

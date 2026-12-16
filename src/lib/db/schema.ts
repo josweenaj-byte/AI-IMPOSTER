@@ -48,6 +48,8 @@ export type RevealInfo = {
   correctSlot: string;
   voteCounts: Record<string, number>;
   explanation: string | null;
+  /** How many players answered (several-picture questions: the base for each picture's flag share). */
+  answers?: number;
 };
 export type Progress = {
   totals: Record<string, number>;

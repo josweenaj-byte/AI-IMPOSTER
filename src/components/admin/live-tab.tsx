@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { DoorOpen, RotateCcw, Trophy, Users } from "lucide-react";
 import { adminAction, type AdminAction } from "@/lib/client/api";
 import { usesFinaleScore } from "@/lib/game/rules";
-import type { AdminQuestionRow, RankedRow, Round } from "@/lib/game/types";
+import { FINALIST_COUNT, type AdminQuestionRow, type RankedRow, type Round } from "@/lib/game/types";
 import { cn } from "@/lib/cn";
 import { adminCard } from "./admin-ui";
 import { ConfirmDialog } from "./confirm-dialog";
-import { Segmented, Toggle, ToolButton } from "./controls";
+import { Toggle, ToolButton } from "./controls";
 import { asRound, plural } from "./format";
 import { useGameConsole } from "./game-console";
 import { LiveLeaderboard } from "./live-leaderboard";
@@ -41,7 +41,7 @@ export function LiveTab() {
     setConfirmKind(kind);
   };
   const fromConfirm = () => confirmFrom.current ?? undefined;
-  const [finalistCount, setFinalistCount] = useState<4 | 5>(game.settings.finalistCount);
+  const finalistCount = FINALIST_COUNT;
   const [keepPlayers, setKeepPlayers] = useState(true);
 
   /** A phase-sensitive move: sent with the phase/question on screen (or `expect`), held after success. */
@@ -172,19 +172,10 @@ export function LiveTab() {
               <div>
                 <p className="text-[1.0625rem] font-semibold tracking-[-0.01em]">Qualify the finalists</p>
                 <p className="mt-1 text-[0.8125rem] font-light text-ink/60">
-                  Takes the top players by score into round 4. Fine-tune with the stars on the leaderboard.
+                  Takes the top {finalistCount} teams by score into round 4. Fine-tune with the stars on the leaderboard.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Segmented
-                  label="Finalists"
-                  value={finalistCount}
-                  onChange={setFinalistCount}
-                  options={[
-                    { value: 4, label: "Top 4" },
-                    { value: 5, label: "Top 5" },
-                  ]}
-                />
                 <ToolButton
                   tone="blue"
                   icon={<Users aria-hidden />}

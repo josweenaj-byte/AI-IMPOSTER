@@ -1,23 +1,21 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { GamesView } from "@/components/admin/games-view";
+import { SetupView } from "@/components/admin/setup-view";
 import { requireAdmin } from "@/lib/auth/admin";
-import type { GameSummary } from "@/lib/client/api";
 import { listGames } from "@/lib/game/engine";
+import { mainGameOf } from "@/lib/game/rules";
 
-export const metadata: Metadata = { title: "Games" };
+export const metadata: Metadata = { title: "Set up the game" };
 
-const requestTime = () => Date.now();
-
-/** /admin: the games list, rendered with data on the server, kept fresh on the client. */
-export default async function GamesPage() {
+/**
+ * /admin: the console runs one game. With a game, go straight to its console; with none, the one
+ * card that sets it up.
+ */
+export default async function AdminHome() {
   await connection();
   await requireAdmin();
-  const rows = await listGames();
-  const games: GameSummary[] = rows.map((g) => ({
-    ...g,
-    phase: g.phase as GameSummary["phase"],
-    created_at: new Date(g.created_at).toISOString(),
-  }));
-  return <GamesView initial={games} now={requestTime()} />;
+  const game = mainGameOf(await listGames());
+  if (game) redirect(`/admin/games/${game.id}`);
+  return <SetupView />;
 }

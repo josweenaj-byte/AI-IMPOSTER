@@ -7,8 +7,8 @@ import { cn } from "@/lib/cn";
  * on hover (owner rule on the S08 site): the chevron nudges right on hover (fine pointers only,
  * Tailwind 4's hover variant is already gated on `(hover: hover)`), and the pill presses to 0.98.
  *
- * tone  blue  blue pill, white disc   (default; for white grounds)
- *       ink   black pill, white disc  (white grounds, secondary weight)
+ * tone  ink   black pill, white disc  (default: every action on a white or blue ground)
+ *       blue  blue pill, white disc
  *       light white pill, ink disc    (blue / ink / pink grounds)
  *       pink  pink pill, ink disc     (celebration moments; ink text, 9:1)
  *       quiet paper-dim pill, white disc (low-emphasis actions on white)
@@ -63,7 +63,7 @@ const SIZES: Record<ButtonSize, { pill: string; pillNoDisc: string; disc: string
 };
 
 export function Button(props: ButtonProps) {
-  const { tone = "blue", size = "md", loading = false, icon, block, className, children, ...rest } = props;
+  const { tone = "ink", size = "md", loading = false, icon, block, className, children, ...rest } = props;
   const t = TONES[tone];
   const s = SIZES[size];
   const hasDisc = icon !== null;

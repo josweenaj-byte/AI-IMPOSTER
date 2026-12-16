@@ -19,6 +19,8 @@ export type FieldProps = {
   size?: "md" | "lg";
   /** Hide the label visually (still read by screen readers). */
   hideLabel?: boolean;
+  /** An icon at the left edge inside the input (decorative). */
+  leading?: React.ReactNode;
   /** Something at the right edge inside the input (a counter, a button). */
   trailing?: React.ReactNode;
   className?: string;
@@ -33,6 +35,7 @@ export function Field({
   pixel = false,
   size = "md",
   hideLabel = false,
+  leading,
   trailing,
   className,
   inputClassName,
@@ -52,6 +55,17 @@ export function Field({
         {label}
       </label>
       <div className="relative">
+        {leading && (
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-y-0 left-4 flex items-center text-ink/45",
+              invalid && "text-pink-deep",
+            )}
+          >
+            {leading}
+          </span>
+        )}
         <input
           ref={ref}
           id={id}
@@ -67,6 +81,7 @@ export function Field({
             pixel && "font-pixel uppercase tracking-[0.18em] placeholder:tracking-[0.18em]",
             pixel && size === "lg" && "text-[1.75rem]",
             trailing ? "pr-14" : "",
+            leading && "pl-11",
             inputClassName,
           )}
           {...rest}

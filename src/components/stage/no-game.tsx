@@ -8,7 +8,7 @@ export function NoGame({ code }: { code: string }) {
     <main className="flex min-h-dvh flex-1 flex-col items-center justify-center px-[clamp(1.5rem,5vw,4rem)] py-16 text-center">
       <p className="inline-flex items-center gap-3 font-pixel text-[clamp(0.875rem,1.2vw,1.125rem)] uppercase leading-none tracking-[0.04em] text-ink">
         <span aria-hidden className="size-[0.5em] bg-pink" />
-        AI Imposter · Stage
+        Design Heist · Stage
       </p>
       <p
         aria-hidden
